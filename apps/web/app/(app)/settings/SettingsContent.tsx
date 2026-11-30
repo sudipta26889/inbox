@@ -77,15 +77,18 @@ export function SettingsContent() {
     null,
   );
 
-  const organizationMembership = user?.members?.find(
-    (member) => member.emailAccountId === activeEmailAccountId,
+  const organizationMemberships =
+    user?.members?.filter(
+      (member) => member.emailAccountId === activeEmailAccountId,
+    ) ?? [];
+  const adminMembership = organizationMemberships.find((member) =>
+    hasOrganizationAdminRole(member.role),
   );
   // No membership means no organization yet — the invite modal then creates one.
   const canInviteMembers =
     !!user &&
     !!activeEmailAccountId &&
-    (!organizationMembership ||
-      hasOrganizationAdminRole(organizationMembership.role));
+    (!organizationMemberships.length || !!adminMembership);
 
   const handleSlackConnected = useCallback(
     (connectedEmailAccountId: string | null) => {
@@ -158,9 +161,7 @@ export function SettingsContent() {
       {canInviteMembers && (
         <SettingsGroup icon={<UsersIcon className="size-5" />} title={t`Team`}>
           <ItemCard>
-            <TeamSection
-              organizationId={organizationMembership?.organizationId}
-            />
+            <TeamSection organizationId={adminMembership?.organizationId} />
           </ItemCard>
         </SettingsGroup>
       )}

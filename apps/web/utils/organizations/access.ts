@@ -57,6 +57,33 @@ export async function getCallerEmailAccount(
   return callerEmailAccount;
 }
 
+/**
+ * Analytics consent is per organization: the target must have allowed it in an
+ * organization where the caller is an admin.
+ */
+export async function hasOrgAdminAnalyticsConsent(
+  userId: string,
+  targetEmailAccountId: string,
+) {
+  const consentingMembership = await prisma.member.findFirst({
+    where: {
+      emailAccountId: targetEmailAccountId,
+      allowOrgAdminAnalytics: true,
+      organization: {
+        members: {
+          some: {
+            emailAccount: { userId },
+            role: { in: ADMIN_ROLES },
+          },
+        },
+      },
+    },
+    select: { id: true },
+  });
+
+  return !!consentingMembership;
+}
+
 export async function fetchAndCheckIsAdmin({
   organizationId,
   userId,

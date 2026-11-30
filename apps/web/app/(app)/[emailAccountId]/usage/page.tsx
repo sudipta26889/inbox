@@ -5,6 +5,7 @@ import { auth } from "@/utils/auth";
 import {
   getMemberEmailAccount,
   getCallerEmailAccount,
+  hasOrgAdminAnalyticsConsent,
 } from "@/utils/organizations/access";
 import { checkUserOwnsEmailAccount } from "@/utils/email-account";
 import { notFound } from "next/navigation";
@@ -38,6 +39,10 @@ export default async function UsagePage(props: {
     );
 
     if (!memberEmailAccount) notFound();
+
+    if (!(await hasOrgAdminAnalyticsConsent(userId, emailAccountId))) {
+      notFound();
+    }
   }
 
   const emailAccount = await prisma.emailAccount.findUnique({

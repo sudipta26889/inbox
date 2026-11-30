@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import prisma from "@/utils/__mocks__/prisma";
+import { Prisma } from "@/generated/prisma/client";
 import {
   handleInvitationAction,
   inviteMembersAction,
@@ -357,7 +358,7 @@ describe("createInvitationAction", () => {
       expiresAt: new Date(Date.now() + 1000 * 60 * 60),
     } as any);
     prisma.emailAccount.findFirst.mockResolvedValue({ id: "ea_user" } as any);
-    prisma.member.findFirst.mockResolvedValueOnce(null as any); // no existing membership
+    prisma.member.findUnique.mockResolvedValue(null);
     prisma.member.create.mockResolvedValue({ id: "mem_1" } as any);
     prisma.invitation.update.mockResolvedValue({
       id: "inv_1",
@@ -378,4 +379,109 @@ describe("createInvitationAction", () => {
       organizationId: "org_1",
     });
   });
+
+  it("lets an account join two organizations", async () => {
+    const members = mockInvitationsAndMembers({
+      inv_1: "org_1",
+      inv_2: "org_2",
+    });
+
+    const first = await handleInvitationAction({ invitationId: "inv_1" });
+    const second = await handleInvitationAction({ invitationId: "inv_2" });
+
+    expect(first?.data).toEqual({ organizationId: "org_1" });
+    expect(second?.data).toEqual({ organizationId: "org_2" });
+    expect(members).toEqual([
+      expect.objectContaining({
+        organizationId: "org_1",
+        emailAccountId: "ea_user",
+      }),
+      expect.objectContaining({
+        organizationId: "org_2",
+        emailAccountId: "ea_user",
+      }),
+    ]);
+  });
+
+  it("does not create a second membership when an invitation is accepted twice", async () => {
+    const members = mockInvitationsAndMembers({ inv_1: "org_1" });
+
+    await handleInvitationAction({ invitationId: "inv_1" });
+    const again = await handleInvitationAction({ invitationId: "inv_1" });
+
+    expect(again?.data).toEqual({ organizationId: "org_1" });
+    expect(members).toHaveLength(1);
+  });
+
+  it("keeps the existing role when a member accepts an invitation with a higher one", async () => {
+    mockInvitationsAndMembers({ inv_1: "org_1" }, "owner");
+    prisma.member.findUnique.mockResolvedValue({ id: "mem_1" } as any);
+
+    const res = await handleInvitationAction({ invitationId: "inv_1" });
+
+    expect(res?.data).toEqual({ organizationId: "org_1" });
+    expect(prisma.member.create).not.toHaveBeenCalled();
+    expect(prisma.member.update).not.toHaveBeenCalled();
+    expect(prisma.invitation.update).toHaveBeenCalledWith({
+      where: { id: "inv_1" },
+      data: { status: "accepted" },
+    });
+  });
+
+  it("accepts the invitation when a concurrent accept created the membership first", async () => {
+    mockInvitationsAndMembers({ inv_1: "org_1" });
+    prisma.member.findUnique
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue({ id: "mem_1" } as any);
+    prisma.member.create.mockRejectedValue(
+      new Prisma.PrismaClientKnownRequestError("Unique constraint failed", {
+        code: "P2002",
+        clientVersion: "7",
+        meta: { target: ["organizationId", "emailAccountId"] },
+      }),
+    );
+
+    const res = await handleInvitationAction({ invitationId: "inv_1" });
+
+    expect(res?.data).toEqual({ organizationId: "org_1" });
+    expect(prisma.invitation.update).toHaveBeenCalledWith({
+      where: { id: "inv_1" },
+      data: { status: "accepted" },
+    });
+  });
 });
+
+// Invitations stay "pending" so a repeat accept reaches the membership lookup.
+function mockInvitationsAndMembers(
+  invitations: Record<string, string>,
+  role = "member",
+) {
+  const members: { organizationId: string; emailAccountId: string }[] = [];
+
+  prisma.invitation.findUnique.mockImplementation((async ({ where }: any) => ({
+    id: where.id,
+    organizationId: invitations[where.id],
+    email: "user@test.com",
+    role,
+    status: "pending",
+    expiresAt: new Date(Date.now() + 1000 * 60 * 60),
+    inviterId: "ea_inviter",
+  })) as any);
+  prisma.emailAccount.findFirst.mockResolvedValue({ id: "ea_user" } as any);
+  prisma.member.findUnique.mockImplementation((async ({ where }: any) => {
+    const key = where.organizationId_emailAccountId;
+    const found = members.find(
+      (member) =>
+        member.organizationId === key.organizationId &&
+        member.emailAccountId === key.emailAccountId,
+    );
+    return found ? { id: `mem_${found.organizationId}` } : null;
+  }) as any);
+  prisma.member.create.mockImplementation((async ({ data }: any) => {
+    members.push(data);
+    return { id: `mem_${data.organizationId}` };
+  }) as any);
+  prisma.organizationRule.findMany.mockResolvedValue([]);
+
+  return members;
+}

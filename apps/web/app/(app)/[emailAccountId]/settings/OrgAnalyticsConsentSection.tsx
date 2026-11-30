@@ -17,15 +17,39 @@ import { toastSuccess, toastError } from "@/components/Toast";
 import { getActionErrorMessage } from "@/utils/error";
 import { updateAnalyticsConsentAction } from "@/utils/actions/organization";
 import { useOrganizationMembership } from "@/hooks/useOrganizationMembership";
+import { useUser } from "@/hooks/useUser";
 
 export function OrgAnalyticsConsentSection({
   emailAccountId,
 }: {
   emailAccountId: string;
 }) {
+  const { data: user } = useUser();
+  const memberships = user?.members?.filter(
+    (member) => member.emailAccountId === emailAccountId,
+  );
+
+  return memberships?.map(({ organizationId }) => (
+    <OrgAnalyticsConsentItem
+      key={organizationId}
+      emailAccountId={emailAccountId}
+      organizationId={organizationId}
+    />
+  ));
+}
+
+function OrgAnalyticsConsentItem({
+  emailAccountId,
+  organizationId,
+}: {
+  emailAccountId: string;
+  organizationId: string;
+}) {
   const { t } = useLingui();
-  const { data, isLoading, error, mutate } =
-    useOrganizationMembership(emailAccountId);
+  const { data, isLoading, error, mutate } = useOrganizationMembership(
+    emailAccountId,
+    organizationId,
+  );
 
   const { execute, isExecuting } = useAction(
     updateAnalyticsConsentAction.bind(null, emailAccountId),
@@ -56,9 +80,9 @@ export function OrgAnalyticsConsentSection({
         allowOrgAdminAnalytics: checked,
       };
       mutate(optimisticData, false);
-      execute({ allowOrgAdminAnalytics: checked });
+      execute({ organizationId, allowOrgAdminAnalytics: checked });
     },
-    [data, execute, mutate],
+    [data, execute, mutate, organizationId],
   );
 
   if (!isLoading && !error && !data?.organizationId) {

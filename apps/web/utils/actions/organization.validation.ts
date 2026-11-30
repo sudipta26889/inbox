@@ -73,6 +73,7 @@ export const cancelInvitationBody = z.object({
 export type CancelInvitationBody = z.infer<typeof cancelInvitationBody>;
 
 export const updateAnalyticsConsentBody = z.object({
+  organizationId: z.string().min(1, "Organization ID is required"),
   allowOrgAdminAnalytics: z.boolean(),
 });
 

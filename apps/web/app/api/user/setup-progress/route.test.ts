@@ -51,6 +51,29 @@ describe("GET /api/user/setup-progress", () => {
     mockEnv.emailSendEnabled = false;
   });
 
+  it("aggregates the team invite step across organizations", async () => {
+    const account = createEmailAccount({ calendarConnections: [] });
+    prisma.emailAccount.findUnique.mockResolvedValue({
+      ...account,
+      members: [
+        ...account.members,
+        {
+          role: "owner",
+          organizationId: "organization-2",
+          organization: { _count: { members: 3, invitations: 0 } },
+        },
+      ],
+    } as any);
+
+    const response = await GET(createRequest());
+    const body = await response.json();
+
+    expect(body.teamInvite).toEqual({
+      completed: true,
+      organizationId: "organization-2",
+    });
+  });
+
   it("omits the calendar setup step when calendar features are disabled", async () => {
     prisma.emailAccount.findUnique.mockResolvedValue(
       createEmailAccount({ calendarConnections: [{ id: "connection-1" }] }),

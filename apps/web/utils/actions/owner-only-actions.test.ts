@@ -92,8 +92,11 @@ const cases = [
   {
     name: "updateAnalyticsConsent",
     run: () =>
-      updateAnalyticsConsentAction("acct-1", { allowOrgAdminAnalytics: true }),
-    write: () => prisma.member.findFirst,
+      updateAnalyticsConsentAction("acct-1", {
+        organizationId: "org-1",
+        allowOrgAdminAnalytics: true,
+      }),
+    write: () => prisma.member.findUnique,
   },
   {
     name: "createOrganizationAndInvite",

@@ -11,12 +11,21 @@ export const GET = withEmailAccount(
   async (request) => {
     const { emailAccountId } = request.auth;
 
-    const result = await getData({ emailAccountId });
+    const organizationId =
+      new URL(request.url).searchParams.get("organizationId") ?? undefined;
+
+    const result = await getData({ emailAccountId, organizationId });
     return NextResponse.json(result);
   },
 );
 
-async function getData({ emailAccountId }: { emailAccountId: string }) {
+async function getData({
+  emailAccountId,
+  organizationId,
+}: {
+  emailAccountId: string;
+  organizationId?: string;
+}) {
   const emailAccount = await prisma.emailAccount.findUnique({
     where: { id: emailAccountId },
     select: { email: true, name: true },
@@ -29,12 +38,14 @@ async function getData({ emailAccountId }: { emailAccountId: string }) {
             email: { equals: emailAccount.email, mode: "insensitive" },
             status: "pending",
             expiresAt: { gt: new Date() },
+            organization: { members: { none: { emailAccountId } } },
           },
           select: { id: true },
         })
       : null,
     prisma.member.findFirst({
-      where: { emailAccountId },
+      where: { emailAccountId, organizationId },
+      orderBy: { createdAt: "asc" },
       select: {
         role: true,
         organizationId: true,
@@ -76,7 +87,7 @@ async function getData({ emailAccountId }: { emailAccountId: string }) {
     memberCount: membership.organization._count.members,
     pendingInvitationCount: membership.organization._count.invitations,
     allowOrgAdminAnalytics: membership.allowOrgAdminAnalytics,
-    hasPendingInvitationToOrg: false,
+    hasPendingInvitationToOrg: !!hasPendingInvitation,
     userName: emailAccount?.name ?? null,
   };
 }

@@ -66,6 +66,7 @@ async function getUser({
           name: true,
           ...(includeImage && { image: true }),
           members: {
+            orderBy: { createdAt: "asc" },
             select: {
               organizationId: true,
               role: true,

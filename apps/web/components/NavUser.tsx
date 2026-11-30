@@ -31,7 +31,7 @@ import { isGoogleProvider } from "@/utils/email/provider-types";
 import { SidebarMenuButton, useSidebar } from "@/components/ui/sidebar";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { EXTENSION_URL } from "@/utils/config";
-import { useCurrentOrganization } from "@/hooks/useCurrentOrganization";
+import { useCurrentOrganizations } from "@/hooks/useCurrentOrganization";
 import { env } from "@/env";
 import { Referrals } from "@/components/ReferralDialog";
 import { useSettingsDialog } from "@/hooks/useSettingsDialog";
@@ -43,9 +43,10 @@ export function NavUser() {
   const { openSettings } = useSettingsDialog();
 
   const currentEmailAccountId = emailAccount?.id || emailAccountId;
-  const organization = useCurrentOrganization();
-  const hasOrganization = !!organization;
-  const organizationName = organization?.name;
+  const organizations = useCurrentOrganizations();
+  const hasOrganization = organizations.length > 0;
+  const hasMultipleOrganizations = organizations.length > 1;
+  const organizationName = organizations[0]?.name;
 
   const isExpandedSidebar = state.includes("left-sidebar");
 
@@ -112,7 +113,19 @@ export function NavUser() {
                 </Link>
               </DropdownMenuItem>
             )}
-            {hasOrganization && (
+            {hasMultipleOrganizations &&
+              organizations.map((organization) => (
+                <DropdownMenuItem key={organization.id} asChild>
+                  <Link
+                    href={`/organization/${organization.id}`}
+                    onClick={() => closeMobileSidebar("left-sidebar")}
+                  >
+                    <Building2Icon className="mr-2 size-4" />
+                    {organization.name}
+                  </Link>
+                </DropdownMenuItem>
+              ))}
+            {hasOrganization && !hasMultipleOrganizations && (
               <DropdownMenuItem asChild>
                 <Link
                   href={prefixPath(currentEmailAccountId, "/organization")}

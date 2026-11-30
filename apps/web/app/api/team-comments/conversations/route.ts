@@ -42,6 +42,8 @@ async function getData(userId: string, params: URLSearchParams) {
   if (!memberId) {
     const memberships = await prisma.member.findMany({
       where: { emailAccount: { userId } },
+      // Pages needing one organization per account take the oldest membership.
+      orderBy: { createdAt: "asc" },
       select: {
         id: true,
         organization: {
