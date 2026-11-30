@@ -158,11 +158,18 @@ export async function getConversationActivity(
   };
 }
 
-/** Conversations with activity the user hasn't read, across all their memberships. */
+/** Unread conversations for the membership `/shared` shows: the oldest one. */
 export async function countUnreadConversations(emailAccountId: string) {
+  const member = await prisma.member.findFirst({
+    where: { emailAccountId },
+    orderBy: { createdAt: "asc" },
+    select: { id: true },
+  });
+  if (!member) return 0;
+
   const participants = await prisma.conversationParticipant.findMany({
     where: {
-      member: { emailAccountId },
+      memberId: member.id,
       active: true,
       muted: false,
       conversation: { status: "ACTIVE" },

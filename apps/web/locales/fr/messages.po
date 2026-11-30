@@ -10018,6 +10018,10 @@ msgstr "Nom de l'organisation"
 msgid "Organization rules"
 msgstr "Règles de l'organisation"
 
+#: app/(app)/[emailAccountId]/organization/page.tsx
+msgid "Organizations"
+msgstr "Organisations"
+
 #: app/(app)/[emailAccountId]/mail/MessageSourceDialog.tsx
 msgid "Original message"
 msgstr "Message d'origine"

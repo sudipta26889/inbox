@@ -10018,6 +10018,10 @@ msgstr "Kuruluş adı"
 msgid "Organization rules"
 msgstr "Kuruluş kuralları"
 
+#: app/(app)/[emailAccountId]/organization/page.tsx
+msgid "Organizations"
+msgstr "Kuruluşlar"
+
 #: app/(app)/[emailAccountId]/mail/MessageSourceDialog.tsx
 msgid "Original message"
 msgstr "Özgün mesaj"

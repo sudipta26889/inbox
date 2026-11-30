@@ -946,7 +946,9 @@ async function autoJoinOrganization(emailAccountId: string) {
   const organizationId = orgs[0].id;
 
   const member = await prisma.member.upsert({
-    where: { emailAccountId },
+    where: {
+      organizationId_emailAccountId: { organizationId, emailAccountId },
+    },
     update: {},
     create: {
       organizationId,

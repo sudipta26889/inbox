@@ -43,7 +43,7 @@ async function getSetupProgress({
       mailSetup: true,
       user: { select: { dismissedHints: true } },
       members: {
-        take: 1,
+        orderBy: { createdAt: "asc" },
         select: {
           role: true,
           organizationId: true,
@@ -66,12 +66,16 @@ async function getSetupProgress({
     throw new SafeError("Email account not found");
   }
 
-  const membership = emailAccount.members[0];
-  const isOwner = membership?.role === "owner";
-  const hasNoOrg = !membership;
-  const hasTeamMembers = (membership?.organization?._count.members ?? 0) > 1;
-  const hasPendingInvitations =
-    (membership?.organization?._count.invitations ?? 0) > 0;
+  const memberships = emailAccount.members;
+  const ownedMembership = memberships.find(({ role }) => role === "owner");
+  const isOwner = !!ownedMembership;
+  const hasNoOrg = !memberships.length;
+  const hasTeamMembers = memberships.some(
+    ({ organization }) => organization._count.members > 1,
+  );
+  const hasPendingInvitations = memberships.some(
+    ({ organization }) => organization._count.invitations > 0,
+  );
   const teamInviteDismissed = emailAccount.user.dismissedHints.includes(
     `setup:teamInvite:${emailAccountId}`,
   );
@@ -140,7 +144,7 @@ async function getSetupProgress({
     teamInvite: showTeamInviteStep
       ? {
           completed: teamInviteCompleted,
-          organizationId: membership?.organizationId,
+          organizationId: ownedMembership?.organizationId,
         }
       : null,
   };

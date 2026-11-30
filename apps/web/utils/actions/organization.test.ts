@@ -4,6 +4,7 @@ import { publishConversationChange } from "@/utils/team-comments/events";
 import {
   removeMemberAction,
   transferOwnershipAction,
+  updateAnalyticsConsentAction,
   updateMemberRoleAction,
 } from "@/utils/actions/organization";
 
@@ -306,5 +307,42 @@ describe("transferOwnershipAction", () => {
 
     expect(result?.serverError).toBe("You already own this organization.");
     expect(prisma.member.update).not.toHaveBeenCalled();
+  });
+});
+
+describe("updateAnalyticsConsentAction", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    prisma.emailAccount.findUnique.mockResolvedValue({
+      email: "admin@example.com",
+      account: { userId: "user-1", provider: "google" },
+    } as any);
+  });
+
+  it("changes consent only for the named organization", async () => {
+    const members = [
+      { id: "member-1", organizationId: "org-1", allowed: false },
+      { id: "member-2", organizationId: "org-2", allowed: false },
+    ];
+    prisma.member.findUnique.mockImplementation(
+      (async ({ where }: any) =>
+        members.find(
+          (member) =>
+            member.organizationId ===
+            where.organizationId_emailAccountId.organizationId,
+        ) ?? null) as any,
+    );
+    prisma.member.update.mockImplementation((async ({ where, data }: any) => {
+      const member = members.find(({ id }) => id === where.id);
+      if (member) member.allowed = data.allowOrgAdminAnalytics;
+    }) as any);
+
+    const result = await updateAnalyticsConsentAction("email-account-1", {
+      organizationId: "org-2",
+      allowOrgAdminAnalytics: true,
+    });
+
+    expect(result?.data).toEqual({ success: true });
+    expect(members.map(({ allowed }) => allowed)).toEqual([false, true]);
   });
 });

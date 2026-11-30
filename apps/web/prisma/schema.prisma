@@ -464,7 +464,7 @@ model Member {
   conversationComments     ConversationComment[]
 
   @@unique([organizationId, emailAccountId])
-  @@unique([emailAccountId])
+  @@index([emailAccountId])
 }
 
 model Conversation {

@@ -35,9 +35,12 @@ export function OrgAnalyticsConsentBanner() {
     },
   );
 
+  const organizationId = data?.organizationId;
+
   const handleAllow = useCallback(() => {
-    execute({ allowOrgAdminAnalytics: true });
-  }, [execute]);
+    if (!organizationId) return;
+    execute({ organizationId, allowOrgAdminAnalytics: true });
+  }, [execute, organizationId]);
 
   if (isLoading || !data?.organizationId || data.allowOrgAdminAnalytics) {
     return null;

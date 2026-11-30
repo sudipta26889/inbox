@@ -19,7 +19,10 @@ import { createScopedLogger, type Logger } from "@/utils/logger";
 import { flushLoggerSafely } from "@/utils/logger-flush";
 import { auth } from "@/utils/auth";
 import { getEmailAccount } from "@/utils/redis/account-validation";
-import { getCallerEmailAccount } from "@/utils/organizations/access";
+import {
+  getCallerEmailAccount,
+  hasOrgAdminAnalyticsConsent,
+} from "@/utils/organizations/access";
 import {
   getProviderRateLimitRetryAfterSeconds,
   recordRateLimitFromApiError,
@@ -427,26 +430,13 @@ async function emailAccountMiddleware(
       }
 
       // Check if target member has consented to org admin analytics access
-      const targetMember = await runTimedMiddlewareStep({
+      const hasConsent = await runTimedMiddlewareStep({
         logger: emailAccountLogger,
         step: "check-org-admin-consent",
-        operation: () =>
-          prisma.member.findFirst({
-            where: {
-              emailAccountId,
-              organization: {
-                members: {
-                  some: {
-                    emailAccountId: callerEmailAccount.id,
-                  },
-                },
-              },
-            },
-            select: { allowOrgAdminAnalytics: true },
-          }),
+        operation: () => hasOrgAdminAnalyticsConsent(userId, emailAccountId),
       });
 
-      if (!targetMember?.allowOrgAdminAnalytics) {
+      if (!hasConsent) {
         emailAccountLogger.error(
           "Member has not enabled org admin analytics access",
         );

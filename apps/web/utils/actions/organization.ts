@@ -17,6 +17,7 @@ import {
   createOrganizationAndInviteBody,
 } from "@/utils/actions/organization.validation";
 import prisma from "@/utils/prisma";
+import { isDuplicateError } from "@/utils/prisma-helpers";
 import { captureException, SafeError } from "@/utils/error";
 import { getAuthorizedOrganizationAdminMembership } from "@/utils/organizations/access";
 import { sendOrganizationInvitation } from "@/utils/organizations/invitations";
@@ -39,17 +40,6 @@ export const createOrganizationAction = ownerActionClient
   .metadata({ name: "createOrganization" })
   .inputSchema(createOrganizationBody)
   .action(async ({ ctx: { emailAccountId }, parsedInput: { name, slug } }) => {
-    const existingMembership = await prisma.member.findFirst({
-      where: { emailAccountId },
-      select: { id: true },
-    });
-
-    if (existingMembership) {
-      throw new SafeError(
-        "You are already a member of an organization. You can only be part of one organization at a time.",
-      );
-    }
-
     const existingOrganization = await prisma.organization.findUnique({
       where: { slug },
       select: { id: true },
@@ -290,41 +280,54 @@ async function acceptInvitation({
 }): Promise<{ organizationId: string; memberId: string }> {
   const invitation = await getInvitation({ emailAccountId, invitationId });
 
-  const existingMembership = await prisma.member.findFirst({
-    where: { emailAccountId },
-    select: { id: true, organizationId: true },
-  });
+  const findMembership = () =>
+    prisma.member.findUnique({
+      where: {
+        organizationId_emailAccountId: {
+          organizationId: invitation.organizationId,
+          emailAccountId,
+        },
+      },
+      select: { id: true },
+    });
+  const markAccepted = () =>
+    prisma.invitation.update({
+      where: { id: invitationId },
+      data: { status: "accepted" },
+    });
+  // An existing member keeps their role: accepting must not silently promote.
+  const acceptAsExistingMember = async (memberId: string) => {
+    await markAccepted();
+    return { organizationId: invitation.organizationId, memberId };
+  };
 
+  const existingMembership = await findMembership();
   if (existingMembership) {
-    if (existingMembership.organizationId === invitation.organizationId) {
-      await prisma.invitation.update({
-        where: { id: invitationId },
-        data: { status: "accepted" },
-      });
-      return {
-        organizationId: invitation.organizationId,
-        memberId: existingMembership.id,
-      };
-    }
-    throw new SafeError(
-      "You are already a member of an organization. You can only be part of one organization at a time.",
-    );
+    return acceptAsExistingMember(existingMembership.id);
   }
 
-  const createdMember = await prisma.member.create({
-    data: {
-      emailAccountId,
-      organizationId: invitation.organizationId,
-      role: invitation.role ?? "member",
-      allowOrgAdminAnalytics: env.AUTO_ENABLE_ORG_ANALYTICS,
-    },
-    select: { id: true },
-  });
+  let createdMember: { id: string };
+  try {
+    createdMember = await prisma.member.create({
+      data: {
+        emailAccountId,
+        organizationId: invitation.organizationId,
+        role: invitation.role ?? "member",
+        allowOrgAdminAnalytics: env.AUTO_ENABLE_ORG_ANALYTICS,
+      },
+      select: { id: true },
+    });
+  } catch (error) {
+    if (!isDuplicateError(error, ["organizationId", "emailAccountId"])) {
+      throw error;
+    }
+    // A concurrent accept created it first, and handles the follow-up work.
+    const concurrentMembership = await findMembership();
+    if (!concurrentMembership) throw error;
+    return acceptAsExistingMember(concurrentMembership.id);
+  }
 
-  await prisma.invitation.update({
-    where: { id: invitationId },
-    data: { status: "accepted" },
-  });
+  await markAccepted();
 
   // A sync failure must not block joining the organization, but it is surfaced
   // (logged + captured) so the team can recover the member's missing rule copies.
@@ -354,7 +357,12 @@ async function acceptInvitation({
   const premium = await getOrganizationPremium(invitation.organizationId);
   if (premium) {
     const emailAccount = await getUserFromEmailAccount(emailAccountId);
-    if (emailAccount?.user) {
+    // A user has a single premium: never move them off another one.
+    const currentPremiumId = emailAccount?.user.premiumId;
+    if (
+      emailAccount?.user &&
+      (!currentPremiumId || currentPremiumId === premium.id)
+    ) {
       await claimPendingPremiumInvite({
         premiumId: premium.id,
         visitorId: emailAccount.user.id,
@@ -395,7 +403,14 @@ export const removeMemberAction = actionClientUser
       const emailAccount = await getUserFromEmailAccount(
         targetMember.emailAccountId,
       );
-      if (emailAccount?.user) {
+      if (
+        emailAccount?.user.premiumId === premium.id &&
+        !(await hasOtherMembershipOnPremium({
+          memberId,
+          userId: emailAccount.user.id,
+          premiumId: premium.id,
+        }))
+      ) {
         await removeUserFromPremium({
           premiumId: premium.id,
           visitorId: emailAccount.user.id,
@@ -562,10 +577,34 @@ async function getOrganizationPremium(organizationId: string) {
   return owner?.emailAccount.user.premium;
 }
 
+async function hasOtherMembershipOnPremium({
+  memberId,
+  userId,
+  premiumId,
+}: {
+  memberId: string;
+  userId: string;
+  premiumId: string;
+}) {
+  const membership = await prisma.member.findFirst({
+    where: {
+      id: { not: memberId },
+      emailAccount: { userId },
+      organization: {
+        members: {
+          some: { role: "owner", emailAccount: { user: { premiumId } } },
+        },
+      },
+    },
+    select: { id: true },
+  });
+  return !!membership;
+}
+
 async function getUserFromEmailAccount(emailAccountId: string) {
   const emailAccount = await prisma.emailAccount.findUnique({
     where: { id: emailAccountId },
-    select: { email: true, user: { select: { id: true } } },
+    select: { email: true, user: { select: { id: true, premiumId: true } } },
   });
   return emailAccount;
 }
@@ -576,15 +615,17 @@ export const updateAnalyticsConsentAction = ownerActionClient
   .action(
     async ({
       ctx: { emailAccountId },
-      parsedInput: { allowOrgAdminAnalytics },
+      parsedInput: { organizationId, allowOrgAdminAnalytics },
     }) => {
-      const member = await prisma.member.findFirst({
-        where: { emailAccountId },
+      const member = await prisma.member.findUnique({
+        where: {
+          organizationId_emailAccountId: { organizationId, emailAccountId },
+        },
         select: { id: true },
       });
 
       if (!member) {
-        throw new SafeError("You are not a member of any organization");
+        throw new SafeError("You are not a member of this organization");
       }
 
       await prisma.member.update({
@@ -608,17 +649,6 @@ export const createOrganizationAndInviteAction = ownerActionClient
 
       if (!emailAccount) {
         throw new SafeError("Email account not found");
-      }
-
-      const existingMembership = await prisma.member.findFirst({
-        where: { emailAccountId },
-        select: { id: true, organizationId: true, role: true },
-      });
-
-      if (existingMembership) {
-        throw new SafeError(
-          "You are already a member of an organization. Use the standard invite flow.",
-        );
       }
 
       const firstName = (userName ?? emailAccount.name)?.split(" ")[0] || "My";

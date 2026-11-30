@@ -37,7 +37,6 @@ describe("organization actions", () => {
   });
 
   it("creates organization and owner membership with emailAccountId", async () => {
-    prisma.member.findFirst.mockResolvedValue(null);
     prisma.organization.findUnique.mockResolvedValue(null as any);
     prisma.organization.create.mockResolvedValue({
       id: "org_1",
@@ -52,10 +51,6 @@ describe("organization actions", () => {
       { name: "Acme", slug: "acme" } as any,
     );
 
-    expect(prisma.member.findFirst).toHaveBeenCalledWith({
-      where: { emailAccountId: "ea_1" },
-      select: { id: true },
-    });
     expect(prisma.organization.create).toHaveBeenCalled();
     expect(prisma.member.create).toHaveBeenCalledWith({
       data: {
@@ -74,7 +69,6 @@ describe("organization actions", () => {
 
   it("enables org analytics for new owner memberships when configured", async () => {
     mockEnv.AUTO_ENABLE_ORG_ANALYTICS = true;
-    prisma.member.findFirst.mockResolvedValue(null);
     prisma.organization.findUnique.mockResolvedValue(null as any);
     prisma.organization.create.mockResolvedValue({
       id: "org_1",
