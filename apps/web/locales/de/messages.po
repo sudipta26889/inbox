@@ -713,8 +713,8 @@ msgstr "{succeeded} von {total} erfolgreich"
 
 #: app/(app)/[emailAccountId]/onboarding/StepInviteTeam.tsx
 #: components/InviteMemberModal.tsx
-msgid "{successCount, plural, one {# invitation sent successfully!} other {# invitations sent successfully!}}"
-msgstr "{successCount, plural, one {# Einladung erfolgreich gesendet!} other {# Einladungen erfolgreich gesendet!}}"
+msgid "{successCount, plural, one {# invitation created. The email goes out once approved.} other {# invitations created. The emails go out once approved.}}"
+msgstr "{successCount, plural, one {# Einladung erstellt. Die E-Mail wird nach der Genehmigung gesendet.} other {# Einladungen erstellt. Die E-Mails werden nach der Genehmigung gesendet.}}"
 
 #: app/(app)/[emailAccountId]/bulk-unsubscribe/hooks.ts
 msgid "{successful} of {total} completed; stopped to avoid more requests"

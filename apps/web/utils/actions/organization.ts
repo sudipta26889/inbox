@@ -73,7 +73,7 @@ export const inviteMembersAction = actionClientUser
   .inputSchema(inviteMembersBody)
   .action(
     async ({
-      ctx: { userId },
+      ctx: { userId, logger },
       parsedInput: { invitations, organizationId },
     }) => {
       const inviterMember = await getAuthorizedOrganizationAdminMembership({
@@ -86,7 +86,11 @@ export const inviteMembersAction = actionClientUser
       const [inviterEmailAccount, org] = await Promise.all([
         prisma.emailAccount.findUnique({
           where: { id: inviterMember.emailAccountId },
-          select: { name: true, email: true },
+          select: {
+            name: true,
+            email: true,
+            account: { select: { provider: true } },
+          },
         }),
         prisma.organization.findUnique({
           where: { id: inviterMember.organizationId },
@@ -162,22 +166,19 @@ export const inviteMembersAction = actionClientUser
           select: { id: true },
         });
 
-        try {
-          await sendOrganizationInvitation({
+        // The send waits for a human approval, so don't hold the request.
+        after(() =>
+          sendInvitationOrRemove({
             email,
             organizationName,
             inviterName,
             invitationId: invitation.id,
-          });
-          results.push({ email, success: true });
-        } catch {
-          await prisma.invitation.delete({ where: { id: invitation.id } });
-          results.push({
-            email,
-            success: false,
-            error: "Failed to send email",
-          });
-        }
+            emailAccountId: inviterMember.emailAccountId,
+            provider: inviterEmailAccount.account.provider,
+            logger,
+          }),
+        );
+        results.push({ email, success: true });
       }
 
       return { results };
@@ -641,10 +642,18 @@ export const createOrganizationAndInviteAction = ownerActionClient
   .metadata({ name: "createOrganizationAndInvite" })
   .inputSchema(createOrganizationAndInviteBody)
   .action(
-    async ({ ctx: { emailAccountId }, parsedInput: { emails, userName } }) => {
+    async ({
+      ctx: { emailAccountId, logger },
+      parsedInput: { emails, userName },
+    }) => {
       const emailAccount = await prisma.emailAccount.findUnique({
         where: { id: emailAccountId },
-        select: { id: true, email: true, name: true },
+        select: {
+          id: true,
+          email: true,
+          name: true,
+          account: { select: { provider: true } },
+        },
       });
 
       if (!emailAccount) {
@@ -697,27 +706,41 @@ export const createOrganizationAndInviteAction = ownerActionClient
           },
         });
 
-        try {
-          await sendOrganizationInvitation({
+        after(() =>
+          sendInvitationOrRemove({
             email,
             organizationName: orgName,
             inviterName,
             invitationId: invitation.id,
-          });
-          results.push({ email, success: true });
-        } catch {
-          await prisma.invitation.delete({ where: { id: invitation.id } });
-          results.push({
-            email,
-            success: false,
-            error: "Failed to send email",
-          });
-        }
+            emailAccountId,
+            provider: emailAccount.account.provider,
+            logger,
+          }),
+        );
+        results.push({ email, success: true });
       }
 
       return { organizationId: organization.id, results };
     },
   );
+
+// Removes an invitation that never went out, so the admin can invite again.
+async function sendInvitationOrRemove(
+  invitation: Parameters<typeof sendOrganizationInvitation>[0],
+) {
+  try {
+    await sendOrganizationInvitation(invitation);
+  } catch (error) {
+    const { invitationId, logger } = invitation;
+    logger.error("Failed to send organization invitation, removing it", {
+      invitationId,
+      error,
+    });
+    await prisma.invitation.deleteMany({
+      where: { id: invitationId, status: "pending" },
+    });
+  }
+}
 
 function getRandomId(): string {
   return Math.random().toString(36).slice(2, 8);
