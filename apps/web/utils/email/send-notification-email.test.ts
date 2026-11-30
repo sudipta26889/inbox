@@ -5,6 +5,7 @@ import { createEmailProvider } from "@/utils/email/provider";
 import {
   requireSendApproval,
   type SendApproval,
+  SendNotApprovedError,
 } from "@/utils/mail/send-approval";
 import { sendNotificationEmail } from "./send-notification-email";
 
@@ -12,7 +13,8 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/utils/prisma");
 vi.mock("@/utils/email/provider", () => ({ createEmailProvider: vi.fn() }));
 
-const { memo, mockRunApprovalLoop } = vi.hoisted(() => ({
+const { memo, mockRunApprovalLoop, resend } = vi.hoisted(() => ({
+  resend: { apiKey: undefined as string | undefined },
   memo: new Map<string, string>(),
   mockRunApprovalLoop: vi.fn(),
 }));
@@ -22,7 +24,9 @@ vi.mock("@/env", async (importOriginal) => {
   return {
     env: {
       ...original.env,
-      RESEND_API_KEY: undefined,
+      get RESEND_API_KEY() {
+        return resend.apiKey;
+      },
       DHARAHIL_BASE_URL: "https://gateway.test",
       DHARAHIL_API_KEY: "key",
     },
@@ -67,6 +71,7 @@ describe("sendNotificationEmail with an operation id", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     memo.clear();
+    resend.apiKey = undefined;
     expect(env.RESEND_API_KEY).toBeUndefined();
     mockRunApprovalLoop.mockResolvedValue({ action: "APPROVED" });
     vi.mocked(createEmailProvider).mockResolvedValue({
@@ -89,5 +94,24 @@ describe("sendNotificationEmail with an operation id", () => {
 
     expect(mockRunApprovalLoop).toHaveBeenCalledTimes(1);
     expect(sendEmailWithHtml).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not send from the mailbox after Resend's send was refused", async () => {
+    resend.apiKey = "re_test";
+    const refused = new SendNotApprovedError("denied", "REJECTED");
+
+    await expect(
+      sendNotificationEmail({
+        emailAccountId: "account-1",
+        userEmail: "user@example.com",
+        provider: "google",
+        subject: "Your digest",
+        sendViaResend: vi.fn().mockRejectedValue(refused),
+        renderHtml: async () => "<p>Hello</p>",
+        logger: createTestLogger(),
+      }),
+    ).rejects.toBe(refused);
+
+    expect(createEmailProvider).not.toHaveBeenCalled();
   });
 });

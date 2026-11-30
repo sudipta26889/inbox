@@ -5,6 +5,7 @@ import type { Logger } from "@/utils/logger";
 import {
   applySendEdits,
   approveSendOperation,
+  SendNotApprovedError,
 } from "@/utils/mail/send-approval";
 
 export async function sendNotificationEmail({
@@ -36,6 +37,8 @@ export async function sendNotificationEmail({
       logger.info("Sent notification email via Resend");
       return;
     } catch (error) {
+      // A refused send must not go out another way.
+      if (error instanceof SendNotApprovedError) throw error;
       logger.error(
         "Failed to send notification email via Resend, falling back to self-send",
         { error },

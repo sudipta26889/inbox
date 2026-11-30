@@ -713,8 +713,8 @@ msgstr "{total}개 중 {succeeded}개 성공"
 
 #: app/(app)/[emailAccountId]/onboarding/StepInviteTeam.tsx
 #: components/InviteMemberModal.tsx
-msgid "{successCount, plural, one {# invitation sent successfully!} other {# invitations sent successfully!}}"
-msgstr "{successCount, plural, one {초대장 #개를 보냈어요!} other {초대장 #개를 보냈어요!}}"
+msgid "{successCount, plural, one {# invitation created. The email goes out once approved.} other {# invitations created. The emails go out once approved.}}"
+msgstr "{successCount, plural, one {초대장 #개를 만들었어요. 승인되면 이메일이 발송돼요.} other {초대장 #개를 만들었어요. 승인되면 이메일이 발송돼요.}}"
 
 #: app/(app)/[emailAccountId]/bulk-unsubscribe/hooks.ts
 msgid "{successful} of {total} completed; stopped to avoid more requests"

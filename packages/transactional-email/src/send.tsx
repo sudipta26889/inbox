@@ -265,6 +265,12 @@ export const sendInboxHealthEmail = async ({
     ],
   });
 
+export const getInvitationSubject = (organizationName: string) =>
+  `You're invited to join ${organizationName} on Inbox`;
+
+export const renderInvitationEmail = (emailProps: InvitationEmailProps) =>
+  render(<InvitationEmail {...emailProps} />);
+
 export const sendInvitationEmail = async ({
   from,
   to,
@@ -279,7 +285,7 @@ export const sendInvitationEmail = async ({
   sendEmail({
     from,
     to,
-    subject: `You're invited to join ${emailProps.organizationName} on Inbox`,
+    subject: getInvitationSubject(emailProps.organizationName),
     react: <InvitationEmail {...emailProps} />,
     test,
     unsubscribeToken: emailProps.unsubscribeToken,

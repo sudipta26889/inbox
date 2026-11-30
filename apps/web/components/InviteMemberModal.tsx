@@ -168,7 +168,7 @@ function InviteForm({
 
     if (successCount > 0) {
       toastSuccess({
-        description: t`${plural(successCount, { one: "# invitation sent successfully!", other: "# invitations sent successfully!" })}`,
+        description: t`${plural(successCount, { one: "# invitation created. The email goes out once approved.", other: "# invitations created. The emails go out once approved." })}`,
       });
       onSuccess?.();
       reset();
@@ -305,7 +305,7 @@ function CreateOrgAndInviteForm({
 
       if (successCount > 0) {
         toastSuccess({
-          description: t`${plural(successCount, { one: "# invitation sent successfully!", other: "# invitations sent successfully!" })}`,
+          description: t`${plural(successCount, { one: "# invitation created. The email goes out once approved.", other: "# invitations created. The emails go out once approved." })}`,
         });
       }
       if (errorCount > 0) {

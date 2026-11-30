@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { after } from "next/server";
 import prisma from "@/utils/__mocks__/prisma";
 import { Prisma } from "@/generated/prisma/client";
+import { SendNotApprovedError } from "@/utils/mail/send-approval";
 import {
+  createOrganizationAndInviteAction,
   handleInvitationAction,
   inviteMembersAction,
 } from "@/utils/actions/organization";
@@ -13,7 +16,12 @@ const { mockEnv, mockSendOrganizationInvitation } = vi.hoisted(() => ({
   mockSendOrganizationInvitation: vi.fn(),
 }));
 
+vi.mock("server-only", () => ({}));
 vi.mock("@/utils/prisma");
+vi.mock("next/server", async (importActual) => ({
+  ...(await importActual<typeof import("next/server")>()),
+  after: vi.fn(),
+}));
 vi.mock("@/utils/auth", () => ({
   auth: vi.fn(async () => ({ user: { id: "u1", email: "test@test.com" } })),
 }));
@@ -39,6 +47,9 @@ describe("createInvitationAction", () => {
     vi.clearAllMocks();
     mockEnv.AUTO_ENABLE_ORG_ANALYTICS = false;
     mockSendOrganizationInvitation.mockResolvedValue(undefined);
+    vi.mocked(after).mockImplementation((task: any) => {
+      task();
+    });
     (prisma.emailAccount.findUnique as any).mockResolvedValue({
       email: "test@test.com",
       account: { userId: "u1", provider: "google" },
@@ -116,60 +127,106 @@ describe("createInvitationAction", () => {
     expect(mockSendOrganizationInvitation).not.toHaveBeenCalled();
   });
 
-  it("rolls back the pending invitation when sending the email fails", async () => {
-    prisma.emailAccount.findUnique.mockResolvedValue({
-      id: "ea_inviter",
-      email: "inviter@test.com",
-      name: "Inviter",
-      account: { userId: "u1", provider: "google" },
-    } as any);
-    prisma.member.findFirst.mockResolvedValueOnce({
+  it("returns before the send runs, and sends from the inviter's mailbox", async () => {
+    mockInviter();
+    prisma.invitation.create.mockResolvedValueOnce({ id: "inv_1" } as any);
+    const tasks: (() => Promise<unknown>)[] = [];
+    vi.mocked(after).mockImplementation((task: any) => {
+      tasks.push(task);
+    });
+
+    const res = await inviteMembersAction({
       organizationId: "org_1",
-      emailAccountId: "ea_inviter",
-      role: "owner",
-    } as any);
-    prisma.invitation.findMany.mockResolvedValue([] as any);
+      invitations: [{ email: "user@test.com", role: "member" }],
+    });
+
+    expect(res?.data).toEqual({
+      results: [{ email: "user@test.com", success: true }],
+    });
+    expect(mockSendOrganizationInvitation).not.toHaveBeenCalled();
+
+    await Promise.all(tasks.map((task) => task()));
+
+    expect(mockSendOrganizationInvitation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        email: "user@test.com",
+        invitationId: "inv_1",
+        inviterName: "Inviter",
+        organizationName: "Acme",
+        emailAccountId: "ea_inviter",
+        provider: "google",
+      }),
+    );
+    expect(prisma.invitation.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["fails", new Error("email provider unavailable")],
+    ["is rejected", new SendNotApprovedError("denied", "REJECTED")],
+  ])("deletes only that pending invitation when the send %s", async (_, error) => {
+    mockInviter();
     prisma.invitation.create
       .mockResolvedValueOnce({ id: "inv_failed" } as any)
       .mockResolvedValueOnce({ id: "inv_success" } as any);
-    prisma.organization.findUnique.mockResolvedValue({ name: "Acme" } as any);
-    mockSendOrganizationInvitation
-      .mockRejectedValueOnce(new Error("email provider unavailable"))
-      .mockResolvedValueOnce(undefined);
+    mockSendOrganizationInvitation.mockRejectedValueOnce(error);
+    const tasks: Promise<unknown>[] = [];
+    vi.mocked(after).mockImplementation((task: any) => {
+      tasks.push(task());
+    });
 
-    const res = await inviteMembersAction({
+    await inviteMembersAction({
       organizationId: "org_1",
       invitations: [
         { email: "failed@test.com", role: "member" },
         { email: "success@test.com", role: "admin" },
       ],
     });
+    await Promise.all(tasks);
 
-    expect(prisma.invitation.create).toHaveBeenCalledTimes(2);
-    expect(prisma.invitation.delete).toHaveBeenCalledWith({
-      where: { id: "inv_failed" },
+    expect(prisma.invitation.deleteMany).toHaveBeenCalledTimes(1);
+    expect(prisma.invitation.deleteMany).toHaveBeenCalledWith({
+      where: { id: "inv_failed", status: "pending" },
     });
-    expect(mockSendOrganizationInvitation).toHaveBeenNthCalledWith(1, {
-      email: "failed@test.com",
-      invitationId: "inv_failed",
-      inviterName: "Inviter",
-      organizationName: "Acme",
+  });
+
+  it("sends after the response when creating an organization with invites", async () => {
+    prisma.emailAccount.findUnique.mockResolvedValue({
+      id: "ea_inviter",
+      email: "inviter@test.com",
+      name: "Inviter",
+      account: { userId: "u1", provider: "google" },
+    } as any);
+    prisma.organization.findUnique.mockResolvedValue(null);
+    prisma.organization.create.mockResolvedValue({ id: "org_new" } as any);
+    prisma.invitation.findFirst.mockResolvedValue(null);
+    prisma.invitation.create.mockResolvedValueOnce({ id: "inv_1" } as any);
+    mockSendOrganizationInvitation.mockRejectedValue(new Error("unavailable"));
+    const tasks: (() => Promise<unknown>)[] = [];
+    vi.mocked(after).mockImplementation((task: any) => {
+      tasks.push(task);
     });
-    expect(mockSendOrganizationInvitation).toHaveBeenNthCalledWith(2, {
-      email: "success@test.com",
-      invitationId: "inv_success",
-      inviterName: "Inviter",
-      organizationName: "Acme",
+
+    const res = await createOrganizationAndInviteAction("ea_inviter", {
+      emails: ["user@test.com"],
     });
+
     expect(res?.data).toEqual({
-      results: [
-        {
-          email: "failed@test.com",
-          success: false,
-          error: "Failed to send email",
-        },
-        { email: "success@test.com", success: true },
-      ],
+      organizationId: "org_new",
+      results: [{ email: "user@test.com", success: true }],
+    });
+    expect(mockSendOrganizationInvitation).not.toHaveBeenCalled();
+
+    await Promise.all(tasks.map((task) => task()));
+
+    expect(mockSendOrganizationInvitation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        invitationId: "inv_1",
+        emailAccountId: "ea_inviter",
+        provider: "google",
+      }),
+    );
+    expect(prisma.invitation.deleteMany).toHaveBeenCalledWith({
+      where: { id: "inv_1", status: "pending" },
     });
   });
 
@@ -450,6 +507,22 @@ describe("createInvitationAction", () => {
     });
   });
 });
+
+function mockInviter() {
+  prisma.emailAccount.findUnique.mockResolvedValue({
+    id: "ea_inviter",
+    email: "inviter@test.com",
+    name: "Inviter",
+    account: { userId: "u1", provider: "google" },
+  } as any);
+  prisma.member.findFirst.mockResolvedValueOnce({
+    organizationId: "org_1",
+    emailAccountId: "ea_inviter",
+    role: "owner",
+  } as any);
+  prisma.invitation.findMany.mockResolvedValue([] as any);
+  prisma.organization.findUnique.mockResolvedValue({ name: "Acme" } as any);
+}
 
 // Invitations stay "pending" so a repeat accept reaches the membership lookup.
 function mockInvitationsAndMembers(
