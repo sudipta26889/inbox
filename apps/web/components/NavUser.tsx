@@ -99,20 +99,15 @@ export function NavUser() {
               <SettingsIcon className="mr-2 size-4" />
               <Trans>Settings</Trans>
             </DropdownMenuItem>
-            {!hasOrganization && (
-              <DropdownMenuItem asChild>
-                <Link
-                  href={prefixPath(
-                    currentEmailAccountId,
-                    "/organization/create",
-                  )}
-                  onClick={() => closeMobileSidebar("left-sidebar")}
-                >
-                  <Building2Icon className="mr-2 size-4" />
-                  <Trans>Create organization</Trans>
-                </Link>
-              </DropdownMenuItem>
-            )}
+            <DropdownMenuItem asChild>
+              <Link
+                href={prefixPath(currentEmailAccountId, "/organization/create")}
+                onClick={() => closeMobileSidebar("left-sidebar")}
+              >
+                <Building2Icon className="mr-2 size-4" />
+                <Trans>Create organization</Trans>
+              </Link>
+            </DropdownMenuItem>
             {hasMultipleOrganizations &&
               organizations.map((organization) => (
                 <DropdownMenuItem key={organization.id} asChild>
