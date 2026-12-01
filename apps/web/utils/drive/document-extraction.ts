@@ -13,6 +13,7 @@
  */
 
 import type { Logger } from "@/utils/logger";
+import { isPasswordProtectedPdfError } from "@/utils/pdf/password";
 
 // ============================================================================
 // Types
@@ -73,6 +74,10 @@ export async function extractTextFromDocument(
         return null;
     }
   } catch (error) {
+    if (isPasswordProtectedPdfError(error)) {
+      logger?.info("Skipped password-protected PDF");
+      return null;
+    }
     logger?.error("Error extracting text from document", { error, mimeType });
     return null;
   }
