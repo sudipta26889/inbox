@@ -1,7 +1,16 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  type MockInstance,
+  vi,
+} from "vitest";
 import prisma from "@/utils/__mocks__/prisma";
 import { publishConversationChange } from "@/utils/team-comments/events";
 import {
+  cancelInvitationAction,
   removeMemberAction,
   transferOwnershipAction,
   updateAnalyticsConsentAction,
@@ -346,3 +355,87 @@ describe("updateAnalyticsConsentAction", () => {
     expect(members.map(({ allowed }) => allowed)).toEqual([false, true]);
   });
 });
+
+describe("cancelInvitationAction", () => {
+  const invitation = {
+    id: "invitation-1",
+    organizationId: "org-1",
+    status: "pending",
+    email: "invitee@example.com",
+  };
+  let info: MockInstance;
+  let warn: MockInstance;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    info = vi.spyOn(console, "log");
+    warn = vi.spyOn(console, "warn");
+    prisma.invitation.findUnique.mockResolvedValue(invitation as any);
+    // Serves both the admin check and the premium owner lookup.
+    prisma.member.findFirst.mockResolvedValue({
+      role: "owner",
+      emailAccount: { user: { premium: null } },
+    } as any);
+    prisma.invitation.deleteMany.mockResolvedValue({ count: 1 });
+  });
+
+  afterEach(() => {
+    info.mockRestore();
+    warn.mockRestore();
+  });
+
+  it("logs the cancellation after the delete", async () => {
+    await cancelInvitationAction({ invitationId: "invitation-1" });
+
+    const lines = findLines(info, "Invitation cancelled");
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("invitation-1");
+    expect(lines[0]).toContain("org-1");
+    expect(lines[0]).not.toContain("invitee@example.com");
+    expect(findLines(warn, "Invitation cancel refused")).toHaveLength(0);
+  });
+
+  it.each([
+    {
+      reason: "not_found",
+      arrange: () => prisma.invitation.findUnique.mockResolvedValue(null),
+    },
+    {
+      reason: "not_pending",
+      arrange: () =>
+        prisma.invitation.findUnique.mockResolvedValue({
+          ...invitation,
+          status: "accepted",
+        } as any),
+    },
+    {
+      reason: "not_admin",
+      arrange: () =>
+        prisma.member.findFirst.mockResolvedValue({ role: "member" } as any),
+    },
+    {
+      reason: "no_longer_pending",
+      arrange: () =>
+        prisma.invitation.deleteMany.mockResolvedValue({ count: 0 }),
+    },
+  ])("logs a $reason refusal", async ({ reason, arrange }) => {
+    arrange();
+
+    const result = await cancelInvitationAction({
+      invitationId: "invitation-1",
+    });
+
+    expect(result?.serverError).toBeTruthy();
+    const lines = findLines(warn, "Invitation cancel refused");
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain(reason);
+    expect(lines[0]).not.toContain("invitee@example.com");
+    expect(findLines(info, "Invitation cancelled")).toHaveLength(0);
+  });
+});
+
+function findLines(spy: MockInstance, message: string) {
+  return spy.mock.calls
+    .map((call) => call.join(" "))
+    .filter((line) => line.includes(message));
+}

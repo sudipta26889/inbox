@@ -515,48 +515,65 @@ export const transferOwnershipAction = actionClientUser
 export const cancelInvitationAction = actionClientUser
   .metadata({ name: "cancelInvitation" })
   .inputSchema(cancelInvitationBody)
-  .action(async ({ ctx: { userId }, parsedInput: { invitationId } }) => {
-    const invitation = await prisma.invitation.findUnique({
-      where: { id: invitationId },
-      select: {
-        id: true,
-        organizationId: true,
-        status: true,
-        email: true,
-      },
-    });
+  .action(
+    async ({ ctx: { userId, logger }, parsedInput: { invitationId } }) => {
+      const logRefusal = (reason: string) =>
+        logger.warn("Invitation cancel refused", { invitationId, reason });
 
-    if (!invitation) {
-      throw new SafeError("Invitation not found.");
-    }
-
-    if (invitation.status !== "pending") {
-      throw new SafeError("Only pending invitations can be cancelled.");
-    }
-
-    await getAuthorizedOrganizationAdminMembership({
-      organizationId: invitation.organizationId,
-      userId,
-      unauthorizedMessage:
-        "Only organization owners or admins can cancel invitations.",
-    });
-
-    // Remove from premium pending invites
-    const premium = await getOrganizationPremium(invitation.organizationId);
-    if (premium) {
-      await removeFromPendingInvites({
-        email: invitation.email,
-        premiumId: premium.id,
+      const invitation = await prisma.invitation.findUnique({
+        where: { id: invitationId },
+        select: {
+          id: true,
+          organizationId: true,
+          status: true,
+          email: true,
+        },
       });
-    }
 
-    const result = await prisma.invitation.deleteMany({
-      where: { id: invitationId, status: "pending" },
-    });
-    if (result.count === 0) {
-      throw new SafeError("Invitation no longer pending.");
-    }
-  });
+      if (!invitation) {
+        logRefusal("not_found");
+        throw new SafeError("Invitation not found.");
+      }
+
+      if (invitation.status !== "pending") {
+        logRefusal("not_pending");
+        throw new SafeError("Only pending invitations can be cancelled.");
+      }
+
+      await getAuthorizedOrganizationAdminMembership({
+        organizationId: invitation.organizationId,
+        userId,
+        unauthorizedMessage:
+          "Only organization owners or admins can cancel invitations.",
+      }).catch((error) => {
+        // Anything else is a failure, not a refusal.
+        if (error instanceof SafeError) logRefusal("not_admin");
+        throw error;
+      });
+
+      // Remove from premium pending invites
+      const premium = await getOrganizationPremium(invitation.organizationId);
+      if (premium) {
+        await removeFromPendingInvites({
+          email: invitation.email,
+          premiumId: premium.id,
+        });
+      }
+
+      const result = await prisma.invitation.deleteMany({
+        where: { id: invitationId, status: "pending" },
+      });
+      if (result.count === 0) {
+        logRefusal("no_longer_pending");
+        throw new SafeError("Invitation no longer pending.");
+      }
+
+      logger.info("Invitation cancelled", {
+        invitationId,
+        organizationId: invitation.organizationId,
+      });
+    },
+  );
 
 async function getOrganizationPremium(organizationId: string) {
   if (env.NEXT_PUBLIC_BYPASS_PREMIUM_CHECKS) return;
