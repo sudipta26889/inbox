@@ -8,6 +8,7 @@
  */
 
 import type { Logger } from "@/utils/logger";
+import { isPasswordProtectedPdfError } from "@/utils/pdf/password";
 import { extractText, getDocumentProxy } from "unpdf";
 
 export interface ParsedAttachment {
@@ -106,6 +107,9 @@ async function parsePdfStreaming(
       },
     };
   } catch (error) {
+    if (isPasswordProtectedPdfError(error)) {
+      return skipPasswordProtectedPdf(filename, logger);
+    }
     logger.error("Streaming PDF parsing failed", { error, filename });
     return {
       type: "pdf",
@@ -161,6 +165,9 @@ async function parsePdf(
       metadata: {},
     };
   } catch (error) {
+    if (isPasswordProtectedPdfError(error)) {
+      return skipPasswordProtectedPdf(filename, logger);
+    }
     logger.error("PDF parsing failed", { error, filename });
     return {
       type: "pdf",
@@ -310,5 +317,17 @@ export async function parseAttachment(
       type: "unsupported",
       error: `Unsupported file type: ${mimeType}`,
     },
+  };
+}
+
+function skipPasswordProtectedPdf(
+  filename: string,
+  logger: Logger,
+): ParsedAttachment["content"] {
+  logger.info("Skipped password-protected PDF");
+  logger.trace("Password-protected PDF", { filename });
+  return {
+    type: "pdf",
+    error: "This PDF is password-protected, so its text can't be read.",
   };
 }

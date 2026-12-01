@@ -1,5 +1,8 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
+import { getPasswordProtectedPdf } from "@/__tests__/mocks/password-protected-pdf";
+import { createScopedLogger } from "@/utils/logger";
 import {
+  extractTextFromDocument,
   isExtractableMimeType,
   canUseNativePdfSupport,
   getDocumentPreview,
@@ -92,5 +95,27 @@ describe("cleanExtractedText", () => {
 
   it("should handle empty string", () => {
     expect(cleanExtractedText("")).toBe("");
+  });
+});
+
+describe("extractTextFromDocument PDF failures", () => {
+  it.each([
+    {
+      pdf: "password-protected",
+      buffer: getPasswordProtectedPdf(),
+      errorLogs: 0,
+    },
+    { pdf: "broken", buffer: Buffer.from("%PDF-1.4\n"), errorLogs: 1 },
+  ])("returns null for a $pdf PDF with $errorLogs error logs", async ({
+    buffer,
+    errorLogs,
+  }) => {
+    const logger = createScopedLogger("document-extraction-test");
+    const error = vi.spyOn(logger, "error");
+
+    await expect(
+      extractTextFromDocument(buffer, "application/pdf", { logger }),
+    ).resolves.toBeNull();
+    expect(error).toHaveBeenCalledTimes(errorLogs);
   });
 });
