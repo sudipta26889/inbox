@@ -8,6 +8,7 @@ import {
   deleteOrganizationRuleAndMemberCopies,
   setOrganizationRuleEnabled,
   setMemberOrganizationRuleEnabled,
+  shareRuleWithOrganization,
   type OrganizationRuleActionInput,
 } from "@/utils/organizations/rules";
 import {
@@ -16,8 +17,10 @@ import {
   deleteOrganizationRuleBody,
   setOrganizationRuleEnabledBody,
   setMemberOrganizationRuleEnabledBody,
+  shareRuleWithOrganizationBody,
   type OrganizationRuleActionSchema,
 } from "@/utils/actions/organization-rule.validation";
+import { createEmailProvider } from "@/utils/email/provider";
 
 const UNAUTHORIZED_MESSAGE =
   "Only organization owners or admins can manage organization rules.";
@@ -125,6 +128,24 @@ export const setMemberOrganizationRuleEnabledAction = actionClient
         enabled,
       });
     },
+  );
+
+export const shareRuleWithOrganizationAction = actionClient
+  .metadata({ name: "shareRuleWithOrganization" })
+  .inputSchema(shareRuleWithOrganizationBody)
+  .action(
+    async ({
+      ctx: { emailAccountId, provider, logger },
+      parsedInput: { ruleId, organizationId },
+    }) =>
+      shareRuleWithOrganization({
+        ruleId,
+        organizationId,
+        emailAccountId,
+        getEmailProvider: () =>
+          createEmailProvider({ emailAccountId, provider, logger }),
+        logger,
+      }),
   );
 
 function toActionInputs(

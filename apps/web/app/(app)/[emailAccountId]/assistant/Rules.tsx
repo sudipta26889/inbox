@@ -10,8 +10,9 @@ import {
   Trash2Icon,
   SparklesIcon,
   CopyIcon,
+  UsersIcon,
 } from "lucide-react";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { LoadingContent } from "@/components/LoadingContent";
 import { Button } from "@/components/ui/button";
@@ -39,6 +40,8 @@ import { Tooltip } from "@/components/Tooltip";
 import { getActionColor } from "@/components/PlanBadge";
 import { toastError } from "@/components/Toast";
 import { useRules } from "@/hooks/useRules";
+import { useOrganizationMembership } from "@/hooks/useOrganizationMembership";
+import { ShareRuleDialog } from "./ShareRuleDialog";
 import { LogicalOperator } from "@/generated/prisma/enums";
 import type { ActionType, MessagingProvider } from "@/generated/prisma/client";
 import { useAction } from "next-safe-action/hooks";
@@ -82,6 +85,13 @@ export function Rules({
     duplicateRule?: RulesResponse[number];
   }>();
   const onCreateRule = () => ruleDialog.onOpen();
+
+  // Holds the rule itself so a failed share can be retried after rules reload.
+  const [ruleToShare, setRuleToShare] = useState<RulesResponse[number] | null>(
+    null,
+  );
+  const { data: membership } = useOrganizationMembership();
+  const adminOrganizations = membership?.adminOrganizations ?? [];
 
   const { emailAccountId, provider } = useAccount();
   const { executeAsync: toggleRule } = useAction(
@@ -350,6 +360,15 @@ export function Rules({
                                     <CopyIcon className="mr-2 size-4" />
                                     <Trans>Duplicate</Trans>
                                   </DropdownMenuItem>
+                                  {!rule.systemType &&
+                                    adminOrganizations.length > 0 && (
+                                      <DropdownMenuItem
+                                        onClick={() => setRuleToShare(rule)}
+                                      >
+                                        <UsersIcon className="mr-2 size-4" />
+                                        <Trans>Share with organization</Trans>
+                                      </DropdownMenuItem>
+                                    )}
                                 </>
                               )}
                               <DropdownMenuItem asChild>
@@ -448,6 +467,15 @@ export function Rules({
         }}
         editMode={ruleDialog.data?.editMode}
       />
+
+      {ruleToShare && (
+        <ShareRuleDialog
+          rule={ruleToShare}
+          organizations={adminOrganizations}
+          onClose={() => setRuleToShare(null)}
+          onSettled={() => mutate()}
+        />
+      )}
     </div>
   );
 }

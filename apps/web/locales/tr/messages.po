@@ -653,6 +653,10 @@ msgstr "{readOnlyCount, plural, one {# okundu olarak işaretlendi} other {# okun
 msgid "{readPercentage}% read"
 msgstr "%{readPercentage} okundu"
 
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
+msgid "{renamedCount, plural, one {Rule shared. # member already had a rule with this name, so their copy was renamed.} other {Rule shared. # members already had a rule with this name, so their copies were renamed.}}"
+msgstr "{renamedCount, plural, one {Kural paylaşıldı. # üyenin bu adda bir kuralı zaten olduğu için kopyası yeniden adlandırıldı.} other {Kural paylaşıldı. # üyenin bu adda bir kuralı zaten olduğu için kopyaları yeniden adlandırıldı.}}"
+
 #: app/(app)/[emailAccountId]/bulk-unsubscribe/BulkActions.tsx
 #: app/(app)/[emailAccountId]/mail/ListToolbar.tsx
 msgid "{selectedCount, plural, one {# selected} other {# selected}}"
@@ -2588,6 +2592,7 @@ msgstr "Perşembe günkü görüşmeyi kaydırabilir miyiz?"
 #: app/(app)/[emailAccountId]/assistant/group/ViewLearnedPatterns.tsx
 #: app/(app)/[emailAccountId]/assistant/RuleForm.tsx
 #: app/(app)/[emailAccountId]/assistant/settings/ProactiveUpdatesSetting.tsx
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
 #: app/(app)/[emailAccountId]/bulk-unsubscribe/BulkActions.tsx
 #: app/(app)/[emailAccountId]/bulk-unsubscribe/ResubscribeDialog.tsx
 #: app/(app)/[emailAccountId]/calendars/ConfigureBookingLinkDialog.tsx
@@ -5711,6 +5716,10 @@ msgstr "Her e-postaya \"To Reply\", \"Newsletter\" veya \"Cold Email\" gibi bir 
 msgid "Every email needing a reply gets a draft, written in your tone."
 msgstr "Yanıt gerektiren her e-posta için sizin üslubunuzla yazılmış bir taslak hazırlanır."
 
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
+msgid "Every member of {organizationName} gets a copy of \"{ruleName}\". It can then only be edited on the organization's Rules page."
+msgstr "{organizationName} kuruluşunun her üyesi \"{ruleName}\" kuralının bir kopyasını alır. Sonrasında yalnızca kuruluşun Kurallar sayfasında düzenlenebilir."
+
 #: app/(app)/[emailAccountId]/mail/ShortcutsDialog.tsx
 msgid "Everything here works without the mouse."
 msgstr "Buradaki her şey fare olmadan çalışır."
@@ -8148,6 +8157,10 @@ msgstr "Öğrenilen desenler, yapay zekanın e-posta geçmişinizden öğrendiğ
 msgid "Learned patterns aren't available for this rule type."
 msgstr "Öğrenilen desenler bu kural türü için kullanılamıyor."
 
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
+msgid "Learned sender patterns are not shared."
+msgstr "Öğrenilen gönderen kalıpları paylaşılmaz."
+
 #: app/(app)/[emailAccountId]/settings/ModelSection.tsx
 msgid "Leave blank to keep the current key"
 msgstr "Mevcut anahtarı korumak için boş bırakın"
@@ -8606,6 +8619,10 @@ msgstr "Eşleşen:"
 #: app/(app)/[emailAccountId]/mail/SplitPickerDialog.tsx
 msgid "Matches all conditions"
 msgstr "Tüm koşullarla eşleşir"
+
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
+msgid "Matching mail from every member will be sent to these addresses:"
+msgstr "Her üyenin eşleşen e-postaları şu adreslere gönderilecek:"
 
 #: app/(app)/[emailAccountId]/assistant/ConditionSteps.tsx
 msgid "Maximum number of conditions reached."
@@ -9998,6 +10015,7 @@ msgstr "VEYA"
 msgid "Org"
 msgstr "Kuruluş"
 
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
 #: hooks/useCommandPaletteCommands.ts
 msgid "Organization"
 msgstr "Kuruluş"
@@ -11251,6 +11269,10 @@ msgstr "Kural bildirimleri"
 msgid "Rule saved, but draft attachment sources could not be updated."
 msgstr "Kural kaydedildi ancak taslak ek kaynakları güncellenemedi."
 
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
+msgid "Rule shared with the organization"
+msgstr "Kural kuruluşla paylaşıldı"
+
 #: app/(app)/[emailAccountId]/stats/Stats.tsx
 msgid "Rule Stats"
 msgstr "Kural istatistikleri"
@@ -12132,6 +12154,7 @@ msgstr "Kurulum"
 msgid "Setup incomplete"
 msgstr "Kurulum tamamlanmadı"
 
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
 #: app/(app)/accounts/ShareAccountDialog.tsx
 #: components/ReferralDialog.tsx
 #: components/team-comments/ShareConversationDialog.tsx
@@ -12162,6 +12185,11 @@ msgstr "X'te paylaş"
 #: components/ReferralDialog.tsx
 msgid "Share this code with friends to earn rewards"
 msgstr "Ödül kazanmak için bu kodu arkadaşlarınızla paylaşın"
+
+#: app/(app)/[emailAccountId]/assistant/Rules.tsx
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
+msgid "Share with organization"
+msgstr "Kuruluşla paylaş"
 
 #: app/(app)/settings/TeamSection.tsx
 msgid "Share your plan by inviting teammates to your organization."
@@ -13301,6 +13329,10 @@ msgstr "Bu kural kuruluşunuzdaki tüm üyelere uygulanır."
 #: components/assistant-chat/tools.tsx
 msgid "This rule can send email automatically. Review it before enabling."
 msgstr "Bu kural otomatik olarak e-posta gönderebilir. Etkinleştirmeden önce inceleyin."
+
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
+msgid "This rule is turned off. Sharing it turns it on."
+msgstr "Bu kural kapalı. Paylaşmak onu açar."
 
 #: app/(app)/[emailAccountId]/assistant/RuleNotFoundState.tsx
 msgid "This rule no longer exists. It may have been deleted."

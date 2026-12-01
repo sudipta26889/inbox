@@ -653,6 +653,10 @@ msgstr "{readOnlyCount, plural, other {# 件を既読にしました}}"
 msgid "{readPercentage}% read"
 msgstr "{readPercentage}% 既読"
 
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
+msgid "{renamedCount, plural, one {Rule shared. # member already had a rule with this name, so their copy was renamed.} other {Rule shared. # members already had a rule with this name, so their copies were renamed.}}"
+msgstr "{renamedCount, plural, other {ルールを共有しました。# 人のメンバーには同じ名前のルールがすでにあったため、コピーの名前を変更しました。}}"
+
 #: app/(app)/[emailAccountId]/bulk-unsubscribe/BulkActions.tsx
 #: app/(app)/[emailAccountId]/mail/ListToolbar.tsx
 msgid "{selectedCount, plural, one {# selected} other {# selected}}"
@@ -2588,6 +2592,7 @@ msgstr "木曜日の通話を変更できますか？"
 #: app/(app)/[emailAccountId]/assistant/group/ViewLearnedPatterns.tsx
 #: app/(app)/[emailAccountId]/assistant/RuleForm.tsx
 #: app/(app)/[emailAccountId]/assistant/settings/ProactiveUpdatesSetting.tsx
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
 #: app/(app)/[emailAccountId]/bulk-unsubscribe/BulkActions.tsx
 #: app/(app)/[emailAccountId]/bulk-unsubscribe/ResubscribeDialog.tsx
 #: app/(app)/[emailAccountId]/calendars/ConfigureBookingLinkDialog.tsx
@@ -5711,6 +5716,10 @@ msgstr "すべてのメールに「To Reply」「Newsletter」「Cold Email」�
 msgid "Every email needing a reply gets a draft, written in your tone."
 msgstr "返信が必要なメールすべてに、あなたの口調で書かれた下書きが作成されます。"
 
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
+msgid "Every member of {organizationName} gets a copy of \"{ruleName}\". It can then only be edited on the organization's Rules page."
+msgstr "{organizationName} の全メンバーに「{ruleName}」のコピーが配布されます。以後、編集は組織のルールページでのみ行えます。"
+
 #: app/(app)/[emailAccountId]/mail/ShortcutsDialog.tsx
 msgid "Everything here works without the mouse."
 msgstr "ここにあるすべての操作はマウスなしで行えます。"
@@ -8148,6 +8157,10 @@ msgstr "学習済みパターンは、AIがメール履歴から学習したパ�
 msgid "Learned patterns aren't available for this rule type."
 msgstr "このルールタイプでは学習済みパターンは利用できません。"
 
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
+msgid "Learned sender patterns are not shared."
+msgstr "学習した送信者パターンは共有されません。"
+
 #: app/(app)/[emailAccountId]/settings/ModelSection.tsx
 msgid "Leave blank to keep the current key"
 msgstr "現在のキーを維持するには空欄のままにしてください"
@@ -8606,6 +8619,10 @@ msgstr "一致:"
 #: app/(app)/[emailAccountId]/mail/SplitPickerDialog.tsx
 msgid "Matches all conditions"
 msgstr "すべての条件に一致"
+
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
+msgid "Matching mail from every member will be sent to these addresses:"
+msgstr "全メンバーの該当メールは次の宛先に送信されます:"
 
 #: app/(app)/[emailAccountId]/assistant/ConditionSteps.tsx
 msgid "Maximum number of conditions reached."
@@ -9998,6 +10015,7 @@ msgstr "または"
 msgid "Org"
 msgstr "組織"
 
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
 #: hooks/useCommandPaletteCommands.ts
 msgid "Organization"
 msgstr "組織"
@@ -11251,6 +11269,10 @@ msgstr "ルールの通知"
 msgid "Rule saved, but draft attachment sources could not be updated."
 msgstr "ルールを保存しましたが、下書きの添付ファイル元を更新できませんでした。"
 
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
+msgid "Rule shared with the organization"
+msgstr "ルールを組織と共有しました"
+
 #: app/(app)/[emailAccountId]/stats/Stats.tsx
 msgid "Rule Stats"
 msgstr "ルールの統計"
@@ -12132,6 +12154,7 @@ msgstr "セットアップ"
 msgid "Setup incomplete"
 msgstr "セットアップ未完了"
 
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
 #: app/(app)/accounts/ShareAccountDialog.tsx
 #: components/ReferralDialog.tsx
 #: components/team-comments/ShareConversationDialog.tsx
@@ -12162,6 +12185,11 @@ msgstr "X でシェア"
 #: components/ReferralDialog.tsx
 msgid "Share this code with friends to earn rewards"
 msgstr "このコードを友だちに共有して特典を獲得"
+
+#: app/(app)/[emailAccountId]/assistant/Rules.tsx
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
+msgid "Share with organization"
+msgstr "組織と共有"
 
 #: app/(app)/settings/TeamSection.tsx
 msgid "Share your plan by inviting teammates to your organization."
@@ -13301,6 +13329,10 @@ msgstr "このルールは組織のすべてのメンバーに適用されます
 #: components/assistant-chat/tools.tsx
 msgid "This rule can send email automatically. Review it before enabling."
 msgstr "このルールはメールを自動送信する場合があります。有効にする前に確認してください。"
+
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
+msgid "This rule is turned off. Sharing it turns it on."
+msgstr "このルールはオフになっています。共有するとオンになります。"
 
 #: app/(app)/[emailAccountId]/assistant/RuleNotFoundState.tsx
 msgid "This rule no longer exists. It may have been deleted."

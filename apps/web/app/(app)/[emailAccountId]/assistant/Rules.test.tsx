@@ -18,6 +18,7 @@ const mockUseDialogState = vi.fn();
 const mockSetOpen = vi.fn();
 const mockSetInput = vi.fn();
 const mockExecuteAsync = vi.fn();
+const mockUseOrganizationMembership = vi.fn();
 
 (globalThis as { React?: typeof React }).React = React;
 
@@ -41,6 +42,10 @@ vi.mock("@/providers/EmailAccountProvider", () => ({
 
 vi.mock("@/hooks/useLabels", () => ({
   useLabels: () => mockUseLabels(),
+}));
+
+vi.mock("@/hooks/useOrganizationMembership", () => ({
+  useOrganizationMembership: () => mockUseOrganizationMembership(),
 }));
 
 vi.mock("@/hooks/useDialogState", () => ({
@@ -69,7 +74,7 @@ vi.mock("@/components/ui/sidebar", () => ({
 }));
 
 vi.mock("next-safe-action/hooks", () => ({
-  useAction: () => ({ executeAsync: mockExecuteAsync }),
+  useAction: () => ({ executeAsync: mockExecuteAsync, execute: vi.fn() }),
 }));
 
 vi.mock("./RuleDialog", () => ({
@@ -138,6 +143,9 @@ describe("Rules", () => {
       mutate: vi.fn(),
     });
 
+    mockUseOrganizationMembership.mockReturnValue({
+      data: { adminOrganizations: [] },
+    });
     mockUseAccount.mockReturnValue({
       emailAccountId: "ea_1",
       provider: "google",
@@ -182,4 +190,62 @@ describe("Rules", () => {
 
     expect(screen.getByText("Delete")).toBeTruthy();
   });
+
+  it("offers sharing only to organization admins, and not for default rules", () => {
+    const { unmount } = render(<Rules />);
+    openMenu("Custom rule");
+    expect(screen.queryByText("Share with organization")).toBeNull();
+    unmount();
+
+    mockUseOrganizationMembership.mockReturnValue({
+      data: { adminOrganizations: [{ id: "org-1", name: "Acme" }] },
+    });
+    render(<Rules />);
+    openMenu("Newsletter");
+    expect(screen.queryByText("Share with organization")).toBeNull();
+  });
+
+  it("warns about fixed recipients before sharing", () => {
+    mockUseOrganizationMembership.mockReturnValue({
+      data: { adminOrganizations: [{ id: "org-1", name: "Acme" }] },
+    });
+    const rules = mockUseRules();
+    rules.data[1].actions = [
+      { id: "action-1", type: "FORWARD", to: "books@example.com" },
+    ];
+    mockUseRules.mockReturnValue(rules);
+
+    render(<Rules />);
+    openMenu("Custom rule");
+    fireEvent.click(screen.getByText("Share with organization"));
+
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByText(/Every member of Acme/)).toBeTruthy();
+    expect(dialog.getByText("books@example.com")).toBeTruthy();
+    expect(dialog.getByText(/patterns are not shared/)).toBeTruthy();
+    expect(dialog.queryByText(/Sharing it turns it on/)).toBeNull();
+  });
+
+  it("says that sharing a disabled rule turns it on", () => {
+    mockUseOrganizationMembership.mockReturnValue({
+      data: { adminOrganizations: [{ id: "org-1", name: "Acme" }] },
+    });
+    const rules = mockUseRules();
+    rules.data[1].enabled = false;
+    mockUseRules.mockReturnValue(rules);
+
+    render(<Rules />);
+    openMenu("Custom rule");
+    fireEvent.click(screen.getByText("Share with organization"));
+
+    expect(screen.getByText(/Sharing it turns it on/)).toBeTruthy();
+  });
 });
+
+function openMenu(ruleName: string) {
+  const row = screen.getByText(ruleName).closest("tr") as HTMLElement;
+  fireEvent.pointerDown(
+    within(row).getByRole("button", { name: "Toggle menu" }),
+    { button: 0, ctrlKey: false },
+  );
+}

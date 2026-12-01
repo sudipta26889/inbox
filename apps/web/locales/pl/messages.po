@@ -653,6 +653,10 @@ msgstr "{readOnlyCount, plural, one {Oznaczono jako przeczytane: #} few {Oznaczo
 msgid "{readPercentage}% read"
 msgstr "{readPercentage}% przeczytanych"
 
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
+msgid "{renamedCount, plural, one {Rule shared. # member already had a rule with this name, so their copy was renamed.} other {Rule shared. # members already had a rule with this name, so their copies were renamed.}}"
+msgstr "{renamedCount, plural, one {Udostępniono regułę. # członek miał już regułę o tej nazwie, więc zmieniono nazwę jego kopii.} few {Udostępniono regułę. # członków miało już regułę o tej nazwie, więc zmieniono nazwy ich kopii.} many {Udostępniono regułę. # członków miało już regułę o tej nazwie, więc zmieniono nazwy ich kopii.} other {Udostępniono regułę. # członka miało już regułę o tej nazwie, więc zmieniono nazwy ich kopii.}}"
+
 #: app/(app)/[emailAccountId]/bulk-unsubscribe/BulkActions.tsx
 #: app/(app)/[emailAccountId]/mail/ListToolbar.tsx
 msgid "{selectedCount, plural, one {# selected} other {# selected}}"
@@ -2588,6 +2592,7 @@ msgstr "Możemy przełożyć czwartkową rozmowę?"
 #: app/(app)/[emailAccountId]/assistant/group/ViewLearnedPatterns.tsx
 #: app/(app)/[emailAccountId]/assistant/RuleForm.tsx
 #: app/(app)/[emailAccountId]/assistant/settings/ProactiveUpdatesSetting.tsx
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
 #: app/(app)/[emailAccountId]/bulk-unsubscribe/BulkActions.tsx
 #: app/(app)/[emailAccountId]/bulk-unsubscribe/ResubscribeDialog.tsx
 #: app/(app)/[emailAccountId]/calendars/ConfigureBookingLinkDialog.tsx
@@ -5711,6 +5716,10 @@ msgstr "Każdy e-mail dostaje etykietę, np. „To Reply”, „Newsletter” lu
 msgid "Every email needing a reply gets a draft, written in your tone."
 msgstr "Na każdy e-mail wymagający odpowiedzi powstaje szkic napisany w twoim stylu."
 
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
+msgid "Every member of {organizationName} gets a copy of \"{ruleName}\". It can then only be edited on the organization's Rules page."
+msgstr "Każdy członek organizacji {organizationName} otrzyma kopię reguły „{ruleName}”. Potem można ją edytować tylko na stronie reguł organizacji."
+
 #: app/(app)/[emailAccountId]/mail/ShortcutsDialog.tsx
 msgid "Everything here works without the mouse."
 msgstr "Wszystko tutaj działa bez myszy."
@@ -8148,6 +8157,10 @@ msgstr "Wyuczone wzorce to wzorce, których AI nauczyła się z historii twojej 
 msgid "Learned patterns aren't available for this rule type."
 msgstr "Wyuczone wzorce nie są dostępne dla tego typu reguły."
 
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
+msgid "Learned sender patterns are not shared."
+msgstr "Wyuczone wzorce nadawców nie są udostępniane."
+
 #: app/(app)/[emailAccountId]/settings/ModelSection.tsx
 msgid "Leave blank to keep the current key"
 msgstr "Zostaw puste, aby zachować bieżący klucz"
@@ -8606,6 +8619,10 @@ msgstr "Dopasowano:"
 #: app/(app)/[emailAccountId]/mail/SplitPickerDialog.tsx
 msgid "Matches all conditions"
 msgstr "Pasuje do wszystkich warunków"
+
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
+msgid "Matching mail from every member will be sent to these addresses:"
+msgstr "Pasujące wiadomości każdego członka będą wysyłane na te adresy:"
 
 #: app/(app)/[emailAccountId]/assistant/ConditionSteps.tsx
 msgid "Maximum number of conditions reached."
@@ -9998,6 +10015,7 @@ msgstr "LUB"
 msgid "Org"
 msgstr "Org."
 
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
 #: hooks/useCommandPaletteCommands.ts
 msgid "Organization"
 msgstr "Organizacja"
@@ -11251,6 +11269,10 @@ msgstr "Powiadomienia o regułach"
 msgid "Rule saved, but draft attachment sources could not be updated."
 msgstr "Reguła została zapisana, ale nie udało się zaktualizować źródeł załączników wersji roboczej."
 
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
+msgid "Rule shared with the organization"
+msgstr "Udostępniono regułę organizacji"
+
 #: app/(app)/[emailAccountId]/stats/Stats.tsx
 msgid "Rule Stats"
 msgstr "Statystyki reguł"
@@ -12132,6 +12154,7 @@ msgstr "Konfiguracja"
 msgid "Setup incomplete"
 msgstr "Konfiguracja niekompletna"
 
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
 #: app/(app)/accounts/ShareAccountDialog.tsx
 #: components/ReferralDialog.tsx
 #: components/team-comments/ShareConversationDialog.tsx
@@ -12162,6 +12185,11 @@ msgstr "Udostępnij na X"
 #: components/ReferralDialog.tsx
 msgid "Share this code with friends to earn rewards"
 msgstr "Udostępnij ten kod znajomym, aby zdobywać nagrody"
+
+#: app/(app)/[emailAccountId]/assistant/Rules.tsx
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
+msgid "Share with organization"
+msgstr "Udostępnij organizacji"
 
 #: app/(app)/settings/TeamSection.tsx
 msgid "Share your plan by inviting teammates to your organization."
@@ -13301,6 +13329,10 @@ msgstr "Ta reguła obowiązuje wszystkich członków twojej organizacji."
 #: components/assistant-chat/tools.tsx
 msgid "This rule can send email automatically. Review it before enabling."
 msgstr "Ta reguła może automatycznie wysyłać e-maile. Przejrzyj ją przed włączeniem."
+
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
+msgid "This rule is turned off. Sharing it turns it on."
+msgstr "Ta reguła jest wyłączona. Udostępnienie ją włączy."
 
 #: app/(app)/[emailAccountId]/assistant/RuleNotFoundState.tsx
 msgid "This rule no longer exists. It may have been deleted."
