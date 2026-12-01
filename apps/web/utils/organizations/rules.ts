@@ -1,4 +1,5 @@
 import type {
+  Action,
   Prisma,
   OrganizationRule,
   OrganizationRuleAction,
@@ -8,6 +9,9 @@ import prisma from "@/utils/prisma";
 import { SafeError } from "@/utils/error";
 import { isDuplicateError } from "@/utils/prisma-helpers";
 import type { Logger } from "@/utils/logger";
+import type { EmailProvider } from "@/utils/email/types";
+import type { OutlookFolder } from "@/utils/outlook/folders";
+import { hasOrganizationAdminRole } from "@/utils/organizations/roles";
 import type { RuleActionCreateData } from "@/utils/rule/rule";
 import {
   isOrganizationRuleActionTypeAvailable,
@@ -174,6 +178,119 @@ export async function createOrganizationRule({
   return organizationRule;
 }
 
+// Turns a personal rule into an organization rule without leaving the sharer
+// with a second copy: the source rule itself becomes their member copy.
+export async function shareRuleWithOrganization({
+  ruleId,
+  organizationId,
+  emailAccountId,
+  getEmailProvider,
+  logger,
+}: {
+  ruleId: string;
+  organizationId: string;
+  emailAccountId: string;
+  getEmailProvider: () => Promise<EmailProvider>;
+  logger: Logger;
+}) {
+  // By email account, so a user's other account can't lend its role.
+  const member = await prisma.member.findUnique({
+    where: {
+      organizationId_emailAccountId: { organizationId, emailAccountId },
+    },
+    select: { role: true },
+  });
+  if (!member || !hasOrganizationAdminRole(member.role)) {
+    throw new SafeError(
+      "Only organization owners or admins can share rules with the organization.",
+    );
+  }
+
+  const rule = await prisma.rule.findUnique({
+    where: { id_emailAccountId: { id: ruleId, emailAccountId } },
+    include: {
+      actions: true,
+      attachmentSources: { select: { id: true } },
+      organizationRule: { select: { organizationId: true } },
+    },
+  });
+  if (!rule) throw new SafeError("Rule not found");
+  if (rule.systemType) {
+    throw new SafeError("Default rules can't be shared with an organization.");
+  }
+  const hasCondition = [
+    rule.instructions,
+    rule.from,
+    rule.to,
+    rule.subject,
+    rule.body,
+  ].some((value) => value?.trim());
+  if (!hasCondition) {
+    throw new SafeError(
+      "This rule only uses learned sender patterns, which aren't shared. Add instructions or a from, to, subject or body condition first.",
+    );
+  }
+  const hasAttachments =
+    rule.attachmentSources.length > 0 ||
+    rule.actions.some(
+      (action) =>
+        Array.isArray(action.staticAttachments) &&
+        action.staticAttachments.length > 0,
+    );
+  if (hasAttachments) {
+    throw new SafeError(
+      "Rules with attachments can't be shared because the files are in your own drive.",
+    );
+  }
+  assertOrganizationRuleActionsSupported(
+    rule.actions.map(({ type }) => ({ type })),
+  );
+
+  let organizationRuleId = rule.organizationRuleId;
+  if (organizationRuleId) {
+    // Already linked to this organization: finish a half-done share.
+    if (rule.organizationRule?.organizationId !== organizationId) {
+      throw new SafeError(RULE_MANAGED_BY_ORGANIZATION_ERROR);
+    }
+  } else {
+    const actions = await toOrganizationRuleActions(
+      rule.actions,
+      getEmailProvider,
+    );
+    const updated = await prisma.rule
+      .update({
+        where: {
+          id_emailAccountId: { id: ruleId, emailAccountId },
+          organizationRuleId: null,
+        },
+        data: {
+          organizationRuleMemberEnabled: true,
+          organizationRule: {
+            create: {
+              organizationId,
+              sharedFromEmailAccountId: emailAccountId,
+              name: rule.name,
+              instructions: rule.instructions,
+              runOnThreads: rule.runOnThreads,
+              conditionalOperator: rule.conditionalOperator,
+              from: rule.from,
+              to: rule.to,
+              subject: rule.subject,
+              body: rule.body,
+              enabled: true,
+              actions: { createMany: { data: actions } },
+            },
+          },
+        },
+        select: { organizationRuleId: true },
+      })
+      .catch(rethrowDuplicateNameError);
+    organizationRuleId = updated.organizationRuleId!;
+  }
+
+  return syncOrganizationRuleToMembers({ organizationRuleId, logger });
+}
+
 export async function updateOrganizationRule({
   organizationRuleId,
   organizationId,
@@ -225,13 +342,32 @@ export async function deleteOrganizationRuleAndMemberCopies({
   organizationRuleId: string;
   organizationId: string;
 }) {
-  await prisma.organizationRule.deleteMany({
+  const organizationRule = await prisma.organizationRule.findFirst({
     where: { id: organizationRuleId, organizationId },
+    select: { sharedFromEmailAccountId: true },
   });
+  if (!organizationRule) return;
+
+  const where = { id: organizationRuleId, organizationId };
+  const { sharedFromEmailAccountId } = organizationRule;
+  if (!sharedFromEmailAccountId) {
+    await prisma.organizationRule.deleteMany({ where });
+    return;
+  }
+
+  // Detach first, or the cascade would delete the sharer's own rule.
+  await prisma.$transaction([
+    prisma.rule.updateMany({
+      where: { organizationRuleId, emailAccountId: sharedFromEmailAccountId },
+      data: { organizationRuleId: null, organizationRuleMemberEnabled: null },
+    }),
+    prisma.organizationRule.deleteMany({ where }),
+  ]);
 }
 
 // Removes the materialized org-rule copies for a member leaving an organization.
 // Personal rules (organizationRuleId null) never match the relation filter.
+// Rules this member shared become personal again instead of being removed.
 export async function deleteMemberOrganizationRuleCopies({
   emailAccountId,
   organizationId,
@@ -239,9 +375,26 @@ export async function deleteMemberOrganizationRuleCopies({
   emailAccountId: string;
   organizationId: string;
 }) {
-  await prisma.rule.deleteMany({
-    where: { emailAccountId, organizationRule: { organizationId } },
-  });
+  await prisma.$transaction([
+    prisma.rule.updateMany({
+      where: {
+        emailAccountId,
+        organizationRule: {
+          organizationId,
+          sharedFromEmailAccountId: emailAccountId,
+        },
+      },
+      data: { organizationRuleId: null, organizationRuleMemberEnabled: null },
+    }),
+    // The org rule no longer has a source rule to protect.
+    prisma.organizationRule.updateMany({
+      where: { organizationId, sharedFromEmailAccountId: emailAccountId },
+      data: { sharedFromEmailAccountId: null },
+    }),
+    prisma.rule.deleteMany({
+      where: { emailAccountId, organizationRule: { organizationId } },
+    }),
+  ]);
 }
 
 export async function setOrganizationRuleEnabled({
@@ -335,14 +488,18 @@ export async function syncOrganizationRuleToMembers({
     organizationRule.actions,
   );
 
+  let renamedCount = 0;
   for (const member of members) {
-    await materializeMemberRuleCopy({
+    const name = await materializeMemberRuleCopy({
       organizationRule,
       emailAccountId: member.emailAccountId,
       actionsCreateData,
       logger,
     });
+    if (name && name !== organizationRule.name) renamedCount++;
   }
+
+  return { renamedCount };
 }
 
 export async function syncOrganizationRulesForNewMember({
@@ -384,7 +541,10 @@ function withoutOrganizationRuleActionId({
 }
 
 function mapOrganizationRuleActions(
-  actions: OrganizationRuleAction[],
+  actions: Pick<
+    OrganizationRuleAction,
+    (typeof ORGANIZATION_RULE_ACTION_COPY_FIELDS)[number]
+  >[],
 ): RuleActionCreateData[] {
   return actions.map((action) => {
     const data: Record<string, unknown> = {};
@@ -408,7 +568,7 @@ async function materializeMemberRuleCopy({
   emailAccountId: string;
   actionsCreateData: RuleActionCreateData[];
   logger: Logger;
-}) {
+}): Promise<string | undefined> {
   const existing = await prisma.rule.findFirst({
     where: { emailAccountId, organizationRuleId: organizationRule.id },
     select: { id: true, organizationRuleMemberEnabled: true },
@@ -465,7 +625,7 @@ async function materializeMemberRuleCopy({
           });
     try {
       await writeCopy(name);
-      return;
+      return name;
     } catch (error) {
       // A concurrent sync already materialized this copy.
       if (isDuplicateError(error, ["emailAccountId", "organizationRuleId"])) {
@@ -485,19 +645,60 @@ async function materializeMemberRuleCopy({
     },
   );
   try {
-    await writeCopy(
-      await availableRuleName({
-        emailAccountId,
-        desiredName: `${organizationRule.name} (${organizationRule.id})`,
-        excludeOrganizationRuleId: organizationRule.id,
-      }),
-    );
+    const name = await availableRuleName({
+      emailAccountId,
+      desiredName: `${organizationRule.name} (${organizationRule.id})`,
+      excludeOrganizationRuleId: organizationRule.id,
+    });
+    await writeCopy(name);
+    return name;
   } catch (error) {
     if (isDuplicateError(error, ["emailAccountId", "organizationRuleId"])) {
       return;
     }
     throw error;
   }
+}
+
+// Copies keep names only, so read the current ones: a stored name goes stale
+// when the label or folder is renamed.
+async function toOrganizationRuleActions(
+  actions: Action[],
+  getEmailProvider: () => Promise<EmailProvider>,
+) {
+  const needsProvider = actions.some(
+    (action) => action.labelId || action.folderId,
+  );
+  const provider = needsProvider ? await getEmailProvider() : null;
+  const labels = actions.some((action) => action.labelId)
+    ? await provider!.getLabels({ includeHidden: true })
+    : [];
+  const folders = actions.some((action) => action.folderId)
+    ? flattenFolders(await provider!.getFolders())
+    : [];
+
+  return mapOrganizationRuleActions(
+    actions.map((action) => {
+      const label =
+        labels.find(({ id }) => id === action.labelId)?.name ?? action.label;
+      const folderName =
+        folders.find(({ id }) => id === action.folderId)?.displayName ??
+        action.folderName;
+      if ((action.labelId && !label) || (action.folderId && !folderName)) {
+        throw new SafeError(
+          "A label or folder used by this rule no longer exists. Edit the rule and try again.",
+        );
+      }
+      return { ...action, label, folderName };
+    }),
+  ) as Prisma.OrganizationRuleActionCreateManyOrganizationRuleInput[];
+}
+
+function flattenFolders(folders: OutlookFolder[]): OutlookFolder[] {
+  return folders.flatMap((folder) => [
+    folder,
+    ...flattenFolders(folder.childFolders ?? []),
+  ]);
 }
 
 async function availableRuleName({

@@ -653,6 +653,10 @@ msgstr "{readOnlyCount, plural, other {已标为已读 #}}"
 msgid "{readPercentage}% read"
 msgstr "已读 {readPercentage}%"
 
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
+msgid "{renamedCount, plural, one {Rule shared. # member already had a rule with this name, so their copy was renamed.} other {Rule shared. # members already had a rule with this name, so their copies were renamed.}}"
+msgstr "{renamedCount, plural, other {规则已共享。有 # 位成员已有同名规则，因此他们的副本已重命名。}}"
+
 #: app/(app)/[emailAccountId]/bulk-unsubscribe/BulkActions.tsx
 #: app/(app)/[emailAccountId]/mail/ListToolbar.tsx
 msgid "{selectedCount, plural, one {# selected} other {# selected}}"
@@ -2588,6 +2592,7 @@ msgstr "我们能把周四的电话改期吗？"
 #: app/(app)/[emailAccountId]/assistant/group/ViewLearnedPatterns.tsx
 #: app/(app)/[emailAccountId]/assistant/RuleForm.tsx
 #: app/(app)/[emailAccountId]/assistant/settings/ProactiveUpdatesSetting.tsx
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
 #: app/(app)/[emailAccountId]/bulk-unsubscribe/BulkActions.tsx
 #: app/(app)/[emailAccountId]/bulk-unsubscribe/ResubscribeDialog.tsx
 #: app/(app)/[emailAccountId]/calendars/ConfigureBookingLinkDialog.tsx
@@ -5711,6 +5716,10 @@ msgstr "每封邮件都会获得一个标签，例如“To Reply”“Newsletter
 msgid "Every email needing a reply gets a draft, written in your tone."
 msgstr "每封需要回复的邮件都会生成一份草稿，用你的语气撰写。"
 
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
+msgid "Every member of {organizationName} gets a copy of \"{ruleName}\". It can then only be edited on the organization's Rules page."
+msgstr "{organizationName} 的每位成员都会获得“{ruleName}”的副本。之后只能在组织的“规则”页面编辑。"
+
 #: app/(app)/[emailAccountId]/mail/ShortcutsDialog.tsx
 msgid "Everything here works without the mouse."
 msgstr "这里的一切都无需鼠标即可操作。"
@@ -8148,6 +8157,10 @@ msgstr "已学习的模式是 AI 从你的邮件历史中学到的模式。匹�
 msgid "Learned patterns aren't available for this rule type."
 msgstr "此规则类型不支持已学习的模式。"
 
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
+msgid "Learned sender patterns are not shared."
+msgstr "学习到的发件人模式不会共享。"
+
 #: app/(app)/[emailAccountId]/settings/ModelSection.tsx
 msgid "Leave blank to keep the current key"
 msgstr "留空以保留当前密钥"
@@ -8606,6 +8619,10 @@ msgstr "已匹配："
 #: app/(app)/[emailAccountId]/mail/SplitPickerDialog.tsx
 msgid "Matches all conditions"
 msgstr "匹配所有条件"
+
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
+msgid "Matching mail from every member will be sent to these addresses:"
+msgstr "所有成员的匹配邮件都将发送到以下地址："
 
 #: app/(app)/[emailAccountId]/assistant/ConditionSteps.tsx
 msgid "Maximum number of conditions reached."
@@ -9998,6 +10015,7 @@ msgstr "或"
 msgid "Org"
 msgstr "组织"
 
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
 #: hooks/useCommandPaletteCommands.ts
 msgid "Organization"
 msgstr "组织"
@@ -11251,6 +11269,10 @@ msgstr "规则通知"
 msgid "Rule saved, but draft attachment sources could not be updated."
 msgstr "规则已保存，但无法更新草稿附件来源。"
 
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
+msgid "Rule shared with the organization"
+msgstr "规则已与组织共享"
+
 #: app/(app)/[emailAccountId]/stats/Stats.tsx
 msgid "Rule Stats"
 msgstr "规则统计"
@@ -12132,6 +12154,7 @@ msgstr "设置"
 msgid "Setup incomplete"
 msgstr "设置未完成"
 
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
 #: app/(app)/accounts/ShareAccountDialog.tsx
 #: components/ReferralDialog.tsx
 #: components/team-comments/ShareConversationDialog.tsx
@@ -12162,6 +12185,11 @@ msgstr "分享到 X"
 #: components/ReferralDialog.tsx
 msgid "Share this code with friends to earn rewards"
 msgstr "与朋友分享此代码以赚取奖励"
+
+#: app/(app)/[emailAccountId]/assistant/Rules.tsx
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
+msgid "Share with organization"
+msgstr "与组织共享"
 
 #: app/(app)/settings/TeamSection.tsx
 msgid "Share your plan by inviting teammates to your organization."
@@ -13301,6 +13329,10 @@ msgstr "此规则适用于你组织中的每位成员。"
 #: components/assistant-chat/tools.tsx
 msgid "This rule can send email automatically. Review it before enabling."
 msgstr "此规则可以自动发送邮件。启用前请先检查。"
+
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
+msgid "This rule is turned off. Sharing it turns it on."
+msgstr "此规则已关闭。共享后将启用。"
 
 #: app/(app)/[emailAccountId]/assistant/RuleNotFoundState.tsx
 msgid "This rule no longer exists. It may have been deleted."

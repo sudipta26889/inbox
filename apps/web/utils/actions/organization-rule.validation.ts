@@ -172,3 +172,8 @@ export const setMemberOrganizationRuleEnabledBody = z.object({
   ruleId: z.string(),
   enabled: z.boolean(),
 });
+
+export const shareRuleWithOrganizationBody = z.object({
+  ruleId: z.string(),
+  organizationId: z.string(),
+});

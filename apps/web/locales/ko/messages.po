@@ -653,6 +653,10 @@ msgstr "{readOnlyCount, plural, one {#개 읽음 처리됨} other {#개 읽음 �
 msgid "{readPercentage}% read"
 msgstr "{readPercentage}% 읽음"
 
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
+msgid "{renamedCount, plural, one {Rule shared. # member already had a rule with this name, so their copy was renamed.} other {Rule shared. # members already had a rule with this name, so their copies were renamed.}}"
+msgstr "{renamedCount, plural, other {규칙을 공유했습니다. 구성원 #명에게 같은 이름의 규칙이 이미 있어 사본 이름을 변경했습니다.}}"
+
 #: app/(app)/[emailAccountId]/bulk-unsubscribe/BulkActions.tsx
 #: app/(app)/[emailAccountId]/mail/ListToolbar.tsx
 msgid "{selectedCount, plural, one {# selected} other {# selected}}"
@@ -2588,6 +2592,7 @@ msgstr "목요일 통화 일정을 옮길 수 있을까요?"
 #: app/(app)/[emailAccountId]/assistant/group/ViewLearnedPatterns.tsx
 #: app/(app)/[emailAccountId]/assistant/RuleForm.tsx
 #: app/(app)/[emailAccountId]/assistant/settings/ProactiveUpdatesSetting.tsx
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
 #: app/(app)/[emailAccountId]/bulk-unsubscribe/BulkActions.tsx
 #: app/(app)/[emailAccountId]/bulk-unsubscribe/ResubscribeDialog.tsx
 #: app/(app)/[emailAccountId]/calendars/ConfigureBookingLinkDialog.tsx
@@ -5711,6 +5716,10 @@ msgstr "모든 이메일에 \"To Reply\", \"Newsletter\", \"Cold Email\" 같은 
 msgid "Every email needing a reply gets a draft, written in your tone."
 msgstr "답장이 필요한 모든 이메일에 내 말투로 쓴 초안이 만들어져요."
 
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
+msgid "Every member of {organizationName} gets a copy of \"{ruleName}\". It can then only be edited on the organization's Rules page."
+msgstr "{organizationName}의 모든 구성원이 \"{ruleName}\" 사본을 받습니다. 이후에는 조직의 규칙 페이지에서만 수정할 수 있습니다."
+
 #: app/(app)/[emailAccountId]/mail/ShortcutsDialog.tsx
 msgid "Everything here works without the mouse."
 msgstr "여기 있는 모든 기능은 마우스 없이도 사용할 수 있어요."
@@ -8148,6 +8157,10 @@ msgstr "학습된 패턴은 AI가 이메일 기록에서 학습한 패턴이에�
 msgid "Learned patterns aren't available for this rule type."
 msgstr "이 규칙 유형에서는 학습된 패턴을 사용할 수 없어요."
 
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
+msgid "Learned sender patterns are not shared."
+msgstr "학습된 발신자 패턴은 공유되지 않습니다."
+
 #: app/(app)/[emailAccountId]/settings/ModelSection.tsx
 msgid "Leave blank to keep the current key"
 msgstr "현재 키를 유지하려면 비워 두세요"
@@ -8606,6 +8619,10 @@ msgstr "일치:"
 #: app/(app)/[emailAccountId]/mail/SplitPickerDialog.tsx
 msgid "Matches all conditions"
 msgstr "모든 조건에 일치"
+
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
+msgid "Matching mail from every member will be sent to these addresses:"
+msgstr "모든 구성원의 일치하는 메일이 다음 주소로 전송됩니다:"
 
 #: app/(app)/[emailAccountId]/assistant/ConditionSteps.tsx
 msgid "Maximum number of conditions reached."
@@ -9998,6 +10015,7 @@ msgstr "또는"
 msgid "Org"
 msgstr "조직"
 
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
 #: hooks/useCommandPaletteCommands.ts
 msgid "Organization"
 msgstr "조직"
@@ -11251,6 +11269,10 @@ msgstr "규칙 알림"
 msgid "Rule saved, but draft attachment sources could not be updated."
 msgstr "규칙을 저장했지만 초안 첨부 파일 소스를 업데이트하지 못했어요."
 
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
+msgid "Rule shared with the organization"
+msgstr "규칙을 조직과 공유했습니다"
+
 #: app/(app)/[emailAccountId]/stats/Stats.tsx
 msgid "Rule Stats"
 msgstr "규칙 통계"
@@ -12132,6 +12154,7 @@ msgstr "설정"
 msgid "Setup incomplete"
 msgstr "설정이 완료되지 않았어요"
 
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
 #: app/(app)/accounts/ShareAccountDialog.tsx
 #: components/ReferralDialog.tsx
 #: components/team-comments/ShareConversationDialog.tsx
@@ -12162,6 +12185,11 @@ msgstr "X에 공유"
 #: components/ReferralDialog.tsx
 msgid "Share this code with friends to earn rewards"
 msgstr "이 코드를 친구와 공유하고 보상을 받으세요"
+
+#: app/(app)/[emailAccountId]/assistant/Rules.tsx
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
+msgid "Share with organization"
+msgstr "조직과 공유"
 
 #: app/(app)/settings/TeamSection.tsx
 msgid "Share your plan by inviting teammates to your organization."
@@ -13301,6 +13329,10 @@ msgstr "이 규칙은 조직의 모든 구성원에게 적용돼요."
 #: components/assistant-chat/tools.tsx
 msgid "This rule can send email automatically. Review it before enabling."
 msgstr "이 규칙은 이메일을 자동으로 보낼 수 있어요. 활성화하기 전에 검토하세요."
+
+#: app/(app)/[emailAccountId]/assistant/ShareRuleDialog.tsx
+msgid "This rule is turned off. Sharing it turns it on."
+msgstr "이 규칙은 꺼져 있습니다. 공유하면 켜집니다."
 
 #: app/(app)/[emailAccountId]/assistant/RuleNotFoundState.tsx
 msgid "This rule no longer exists. It may have been deleted."

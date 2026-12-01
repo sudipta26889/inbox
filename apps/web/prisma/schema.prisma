@@ -291,25 +291,26 @@ model EmailAccount {
   responseTimes       ResponseTime[]
   actions             Action[]
 
-  members                Member[]
-  invitations            Invitation[]
-  ssoproviders           SsoProvider[]
-  calendarConnections    CalendarConnection[]
-  availabilitySchedules  AvailabilitySchedule[]
-  bookingLinks           BookingLink[]
-  bookings               Booking[]
-  mcpConnections         McpConnection[]
-  mcpIntegrations        McpIntegration[]
-  meetingBriefings       MeetingBriefing[]
-  meetings               Meeting[]
-  meetingRecordings      MeetingRecording[]
-  driveConnections       DriveConnection[]
-  messagingChannels      MessagingChannel[]
-  documentFilings        DocumentFiling[]
-  filingFolders          FilingFolder[]
-  apiKeys                ApiKey[]
-  classificationFeedback ClassificationFeedback[]
-  mailSplits             MailSplit[]
+  members                 Member[]
+  sharedOrganizationRules OrganizationRule[]
+  invitations             Invitation[]
+  ssoproviders            SsoProvider[]
+  calendarConnections     CalendarConnection[]
+  availabilitySchedules   AvailabilitySchedule[]
+  bookingLinks            BookingLink[]
+  bookings                Booking[]
+  mcpConnections          McpConnection[]
+  mcpIntegrations         McpIntegration[]
+  meetingBriefings        MeetingBriefing[]
+  meetings                Meeting[]
+  meetingRecordings       MeetingRecording[]
+  driveConnections        DriveConnection[]
+  messagingChannels       MessagingChannel[]
+  documentFilings         DocumentFiling[]
+  filingFolders           FilingFolder[]
+  apiKeys                 ApiKey[]
+  classificationFeedback  ClassificationFeedback[]
+  mailSplits              MailSplit[]
 
   shares                EmailAccountShare[]
   mcpServerAuthCodes    McpServerAuthorizationCode[]
@@ -419,8 +420,14 @@ model OrganizationRule {
   actions     OrganizationRuleAction[]
   memberRules Rule[]
 
+  // Set when the org rule was shared from a personal rule, so that rule is
+  // detached (not cascade-deleted) before the org rule or membership goes away.
+  sharedFromEmailAccountId String?
+  sharedFromEmailAccount   EmailAccount? @relation(fields: [sharedFromEmailAccountId], references: [id], onDelete: SetNull)
+
   @@unique([organizationId, name])
   @@index([organizationId, enabled])
+  @@index([sharedFromEmailAccountId])
 }
 
 // Only portable action fields; account-specific ids (labelId, folderId,

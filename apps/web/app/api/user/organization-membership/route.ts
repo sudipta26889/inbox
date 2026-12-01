@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/utils/prisma";
 import { withEmailAccount } from "@/utils/middleware";
+import { hasOrganizationAdminRole } from "@/utils/organizations/roles";
 
 export type GetOrganizationMembershipResponse = Awaited<
   ReturnType<typeof getData>
@@ -31,7 +32,7 @@ async function getData({
     select: { email: true, name: true },
   });
 
-  const [hasPendingInvitation, membership] = await Promise.all([
+  const [hasPendingInvitation, membership, memberships] = await Promise.all([
     emailAccount
       ? prisma.invitation.findFirst({
           where: {
@@ -63,7 +64,24 @@ async function getData({
         },
       },
     }),
+    prisma.member.findMany({
+      where: { emailAccountId },
+      orderBy: { createdAt: "asc" },
+      select: {
+        role: true,
+        organizationId: true,
+        organization: { select: { name: true } },
+      },
+    }),
   ]);
+
+  // Every organization this account can manage, not just the one above.
+  const adminOrganizations = memberships
+    .filter(({ role }) => hasOrganizationAdminRole(role))
+    .map(({ organizationId, organization }) => ({
+      id: organizationId,
+      name: organization.name,
+    }));
 
   if (!membership) {
     return {
@@ -76,6 +94,7 @@ async function getData({
       allowOrgAdminAnalytics: false,
       hasPendingInvitationToOrg: !!hasPendingInvitation,
       userName: emailAccount?.name ?? null,
+      adminOrganizations,
     };
   }
 
@@ -89,5 +108,6 @@ async function getData({
     allowOrgAdminAnalytics: membership.allowOrgAdminAnalytics,
     hasPendingInvitationToOrg: !!hasPendingInvitation,
     userName: emailAccount?.name ?? null,
+    adminOrganizations,
   };
 }
