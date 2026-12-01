@@ -1249,10 +1249,6 @@ msgstr "Füge deinem Posteingang einen gefilterten Tab hinzu."
 msgid "Add a reusable snippet."
 msgstr "Füge einen wiederverwendbaren Textbaustein hinzu."
 
-#: app/(app)/settings/SettingsContent.tsx
-msgid "Add Account"
-msgstr "Konto hinzufügen"
-
 #: app/(app)/[emailAccountId]/assistant/ActionSteps.tsx
 #: app/(app)/organization/[organizationId]/rules/OrgActionSteps.tsx
 msgid "Add Action"
@@ -8425,6 +8421,10 @@ msgstr "Stelle sicher, dass deine Drive-Verbindung PDF-Dateien oder Ordner enth�
 #: components/SideNav.tsx
 msgid "Manage"
 msgstr "Verwalten"
+
+#: app/(app)/settings/SettingsContent.tsx
+msgid "Manage accounts"
+msgstr "Konten verwalten"
 
 #: hooks/useCommandPaletteCommands.ts
 msgid "Manage Accounts"

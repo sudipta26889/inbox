@@ -1249,10 +1249,6 @@ msgstr "받은편지함에 필터링된 탭을 추가해요."
 msgid "Add a reusable snippet."
 msgstr "재사용할 수 있는 스니펫을 추가해요."
 
-#: app/(app)/settings/SettingsContent.tsx
-msgid "Add Account"
-msgstr "계정 추가"
-
 #: app/(app)/[emailAccountId]/assistant/ActionSteps.tsx
 #: app/(app)/organization/[organizationId]/rules/OrgActionSteps.tsx
 msgid "Add Action"
@@ -8425,6 +8421,10 @@ msgstr "Drive 연결에 PDF 파일이나 폴더가 있는지 확인해 주세요
 #: components/SideNav.tsx
 msgid "Manage"
 msgstr "관리"
+
+#: app/(app)/settings/SettingsContent.tsx
+msgid "Manage accounts"
+msgstr "계정 관리"
 
 #: hooks/useCommandPaletteCommands.ts
 msgid "Manage Accounts"
