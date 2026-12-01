@@ -36,6 +36,10 @@ import {
   syncOrganizationRulesForNewMember,
 } from "@/utils/organizations/rules";
 
+// Doesn't name the invited address: anyone with the link would see it.
+const NOT_INVITATION_RECIPIENT_ERROR =
+  "This invitation was sent to a mailbox your login doesn't own. Sign in with the login that owns that mailbox, then open the link again.";
+
 export const createOrganizationAction = ownerActionClient
   .metadata({ name: "createOrganization" })
   .inputSchema(createOrganizationBody)
@@ -208,7 +212,7 @@ export const handleInvitationAction = actionClientUser
     });
 
     if (!emailAccount) {
-      throw new SafeError("You are not the recipient of the invitation", 400);
+      throw new SafeError(NOT_INVITATION_RECIPIENT_ERROR, 400);
     }
 
     const emailAccountId = emailAccount.id;
@@ -266,7 +270,7 @@ async function getInvitation({
   });
 
   if (!hasMatchingEmail) {
-    throw new SafeError("You are not the recipient of the invitation", 400);
+    throw new SafeError(NOT_INVITATION_RECIPIENT_ERROR, 400);
   }
 
   return invitation;
