@@ -14,6 +14,7 @@ import {
   MessagesSquareIcon,
   PlugIcon,
   SendIcon,
+  Settings2Icon,
   SparklesIcon,
   UserIcon,
   UsersIcon,
@@ -138,8 +139,8 @@ export function SettingsContent() {
 
               <Button asChild variant="outline">
                 <Link href="/accounts">
-                  <MailIcon className="mr-2 size-4" />
-                  <Trans>Add Account</Trans>
+                  <Settings2Icon className="mr-2 size-4" />
+                  <Trans>Manage accounts</Trans>
                 </Link>
               </Button>
             </div>

@@ -1249,10 +1249,6 @@ msgstr "Aggiungi una scheda filtrata alla tua posta in arrivo."
 msgid "Add a reusable snippet."
 msgstr "Aggiungi uno snippet riutilizzabile."
 
-#: app/(app)/settings/SettingsContent.tsx
-msgid "Add Account"
-msgstr "Aggiungi account"
-
 #: app/(app)/[emailAccountId]/assistant/ActionSteps.tsx
 #: app/(app)/organization/[organizationId]/rules/OrgActionSteps.tsx
 msgid "Add Action"
@@ -8425,6 +8421,10 @@ msgstr "Assicurati che la tua connessione a Drive contenga file PDF o cartelle."
 #: components/SideNav.tsx
 msgid "Manage"
 msgstr "Gestisci"
+
+#: app/(app)/settings/SettingsContent.tsx
+msgid "Manage accounts"
+msgstr "Gestisci account"
 
 #: hooks/useCommandPaletteCommands.ts
 msgid "Manage Accounts"

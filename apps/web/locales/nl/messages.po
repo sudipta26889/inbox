@@ -1249,10 +1249,6 @@ msgstr "Voeg een gefilterd tabblad toe aan je inbox."
 msgid "Add a reusable snippet."
 msgstr "Voeg een herbruikbare snippet toe."
 
-#: app/(app)/settings/SettingsContent.tsx
-msgid "Add Account"
-msgstr "Account toevoegen"
-
 #: app/(app)/[emailAccountId]/assistant/ActionSteps.tsx
 #: app/(app)/organization/[organizationId]/rules/OrgActionSteps.tsx
 msgid "Add Action"
@@ -8425,6 +8421,10 @@ msgstr "Zorg dat je Drive-verbinding pdf-bestanden of mappen bevat."
 #: components/SideNav.tsx
 msgid "Manage"
 msgstr "Beheren"
+
+#: app/(app)/settings/SettingsContent.tsx
+msgid "Manage accounts"
+msgstr "Accounts beheren"
 
 #: hooks/useCommandPaletteCommands.ts
 msgid "Manage Accounts"

@@ -1249,10 +1249,6 @@ msgstr "受信トレイにフィルタ付きタブを追加します。"
 msgid "Add a reusable snippet."
 msgstr "再利用できるスニペットを追加します。"
 
-#: app/(app)/settings/SettingsContent.tsx
-msgid "Add Account"
-msgstr "アカウントを追加"
-
 #: app/(app)/[emailAccountId]/assistant/ActionSteps.tsx
 #: app/(app)/organization/[organizationId]/rules/OrgActionSteps.tsx
 msgid "Add Action"
@@ -8425,6 +8421,10 @@ msgstr "Driveの接続にPDFファイルまたはフォルダが含まれてい�
 #: components/SideNav.tsx
 msgid "Manage"
 msgstr "管理"
+
+#: app/(app)/settings/SettingsContent.tsx
+msgid "Manage accounts"
+msgstr "アカウントを管理"
 
 #: hooks/useCommandPaletteCommands.ts
 msgid "Manage Accounts"

@@ -1249,10 +1249,6 @@ msgstr "Dodaj do skrzynki odbiorczej przefiltrowaną zakładkę."
 msgid "Add a reusable snippet."
 msgstr "Dodaj fragment do wielokrotnego użycia."
 
-#: app/(app)/settings/SettingsContent.tsx
-msgid "Add Account"
-msgstr "Dodaj konto"
-
 #: app/(app)/[emailAccountId]/assistant/ActionSteps.tsx
 #: app/(app)/organization/[organizationId]/rules/OrgActionSteps.tsx
 msgid "Add Action"
@@ -8425,6 +8421,10 @@ msgstr "Upewnij się, że twoje połączenie z Dyskiem zawiera pliki PDF lub fol
 #: components/SideNav.tsx
 msgid "Manage"
 msgstr "Zarządzaj"
+
+#: app/(app)/settings/SettingsContent.tsx
+msgid "Manage accounts"
+msgstr "Zarządzaj kontami"
 
 #: hooks/useCommandPaletteCommands.ts
 msgid "Manage Accounts"

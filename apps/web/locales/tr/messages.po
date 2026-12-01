@@ -1249,10 +1249,6 @@ msgstr "Gelen kutunuza filtrelenmiş bir sekme ekleyin."
 msgid "Add a reusable snippet."
 msgstr "Yeniden kullanılabilir bir parça ekleyin."
 
-#: app/(app)/settings/SettingsContent.tsx
-msgid "Add Account"
-msgstr "Hesap ekle"
-
 #: app/(app)/[emailAccountId]/assistant/ActionSteps.tsx
 #: app/(app)/organization/[organizationId]/rules/OrgActionSteps.tsx
 msgid "Add Action"
@@ -8425,6 +8421,10 @@ msgstr "Drive bağlantınızın PDF dosyaları veya klasörleri içerdiğinden e
 #: components/SideNav.tsx
 msgid "Manage"
 msgstr "Yönet"
+
+#: app/(app)/settings/SettingsContent.tsx
+msgid "Manage accounts"
+msgstr "Hesapları yönet"
 
 #: hooks/useCommandPaletteCommands.ts
 msgid "Manage Accounts"
