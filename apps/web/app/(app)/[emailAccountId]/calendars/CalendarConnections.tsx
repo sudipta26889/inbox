@@ -110,6 +110,10 @@ function useCalendarNotifications() {
         title: t`Calendar connection failed`,
         description: t`We couldn't complete the calendar connection. Please try again.`,
       },
+      reconnect_account_mismatch: {
+        title: t`Calendar connection failed`,
+        description: t`Sign in with the account this calendar was connected with.`,
+      },
       oauth_error: {
         title: t`Calendar connection failed`,
         description: t`Microsoft returned an OAuth error. Please try again or contact support.`,

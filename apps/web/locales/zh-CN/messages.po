@@ -5522,6 +5522,7 @@ msgstr "启用冷邮件拦截器时出错"
 msgid "Error fetching preview"
 msgstr "获取预览时出错"
 
+#: app/(app)/[emailAccountId]/calendars/CalendarConnectionCard.tsx
 #: app/(app)/[emailAccountId]/calendars/ConnectCalendar.tsx
 msgid "Error initiating Google calendar connection"
 msgstr "发起 Google 日历连接时出错"
@@ -5534,6 +5535,7 @@ msgstr "发起 Google Drive 连接时出错"
 msgid "Error initiating Google link"
 msgstr "发起 Google 关联时出错"
 
+#: app/(app)/[emailAccountId]/calendars/CalendarConnectionCard.tsx
 #: app/(app)/[emailAccountId]/calendars/ConnectCalendar.tsx
 msgid "Error initiating Microsoft calendar connection"
 msgstr "发起 Microsoft 日历连接时出错"
@@ -10292,6 +10294,7 @@ msgstr "请至少选择一个文件夹，并描述你整理文件的方式。"
 msgid "Please try again"
 msgstr "请重试"
 
+#: app/(app)/[emailAccountId]/calendars/CalendarConnectionCard.tsx
 #: app/(app)/[emailAccountId]/calendars/ConnectCalendar.tsx
 #: app/(app)/[emailAccountId]/drive/ConnectDrive.tsx
 #: app/(app)/accounts/AddAccount.tsx
@@ -10750,6 +10753,7 @@ msgstr "收件人"
 msgid "recipients"
 msgstr "收件人"
 
+#: app/(app)/[emailAccountId]/calendars/CalendarConnectionCard.tsx
 #: app/(app)/[emailAccountId]/compose/ComposeContactRecipientField.tsx
 #: app/(app)/[emailAccountId]/integrations/IntegrationRow.tsx
 msgid "Reconnect"
@@ -12314,6 +12318,10 @@ msgstr ""
 #: app/(app)/settings/EmailOtpSection.tsx
 msgid "Sign in with {0}."
 msgstr "使用 {0} 登录。"
+
+#: app/(app)/[emailAccountId]/calendars/CalendarConnections.tsx
+msgid "Sign in with the account this calendar was connected with."
+msgstr "请使用连接此日历时所用的账户登录。"
 
 #: app/(app)/[emailAccountId]/mail/MailAccountSwitcher.tsx
 #: components/NavUser.tsx

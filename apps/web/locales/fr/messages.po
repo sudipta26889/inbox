@@ -5522,6 +5522,7 @@ msgstr "Erreur lors de l’activation du bloqueur d’e-mails de prospection"
 msgid "Error fetching preview"
 msgstr "Erreur lors de la récupération de l’aperçu"
 
+#: app/(app)/[emailAccountId]/calendars/CalendarConnectionCard.tsx
 #: app/(app)/[emailAccountId]/calendars/ConnectCalendar.tsx
 msgid "Error initiating Google calendar connection"
 msgstr "Erreur lors du lancement de la connexion à Google Calendar"
@@ -5534,6 +5535,7 @@ msgstr "Erreur lors du lancement de la connexion à Google Drive"
 msgid "Error initiating Google link"
 msgstr "Erreur lors du lancement de l’association à Google"
 
+#: app/(app)/[emailAccountId]/calendars/CalendarConnectionCard.tsx
 #: app/(app)/[emailAccountId]/calendars/ConnectCalendar.tsx
 msgid "Error initiating Microsoft calendar connection"
 msgstr "Erreur lors du lancement de la connexion à l’agenda Microsoft"
@@ -10292,6 +10294,7 @@ msgstr "Sélectionne au moins un dossier et décris comment tu organises tes fic
 msgid "Please try again"
 msgstr "Réessaie"
 
+#: app/(app)/[emailAccountId]/calendars/CalendarConnectionCard.tsx
 #: app/(app)/[emailAccountId]/calendars/ConnectCalendar.tsx
 #: app/(app)/[emailAccountId]/drive/ConnectDrive.tsx
 #: app/(app)/accounts/AddAccount.tsx
@@ -10750,6 +10753,7 @@ msgstr "Destinataire"
 msgid "recipients"
 msgstr "destinataires"
 
+#: app/(app)/[emailAccountId]/calendars/CalendarConnectionCard.tsx
 #: app/(app)/[emailAccountId]/compose/ComposeContactRecipientField.tsx
 #: app/(app)/[emailAccountId]/integrations/IntegrationRow.tsx
 msgid "Reconnect"
@@ -12314,6 +12318,10 @@ msgstr ""
 #: app/(app)/settings/EmailOtpSection.tsx
 msgid "Sign in with {0}."
 msgstr "Connecte-toi avec {0}."
+
+#: app/(app)/[emailAccountId]/calendars/CalendarConnections.tsx
+msgid "Sign in with the account this calendar was connected with."
+msgstr "Connectez-vous avec le compte auquel ce calendrier était associé."
 
 #: app/(app)/[emailAccountId]/mail/MailAccountSwitcher.tsx
 #: components/NavUser.tsx

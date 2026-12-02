@@ -21,6 +21,7 @@ const calendarOAuthStateSchema = z.object({
   emailAccountId: z.string().min(1).max(64),
   type: z.literal("calendar"),
   nonce: z.string().min(8).max(128),
+  reconnectOnly: z.literal(true).optional(),
 });
 
 /**

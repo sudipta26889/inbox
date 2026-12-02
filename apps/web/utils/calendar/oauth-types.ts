@@ -36,5 +36,7 @@ export interface OAuthCallbackValidation {
 export interface CalendarOAuthState {
   emailAccountId: string;
   nonce: string;
+  /** Set when a shared user starts the flow: refresh only, never create. */
+  reconnectOnly?: true;
   type: "calendar";
 }

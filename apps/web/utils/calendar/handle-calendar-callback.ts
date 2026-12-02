@@ -110,6 +110,16 @@ export async function handleCalendarCallback(
       );
     }
 
+    if (calendarState.reconnectOnly) {
+      logger.warn("Calendar reconnect refused: no matching connection", {
+        emailAccountId,
+        provider: provider.name,
+      });
+      logger.trace("Calendar reconnect refused for account", { email });
+      finalRedirectUrl.searchParams.set("error", "reconnect_account_mismatch");
+      throw new RedirectError(finalRedirectUrl, redirectHeaders);
+    }
+
     // Step 7: Create calendar connection
     const connection = await createCalendarConnection({
       provider: provider.name,

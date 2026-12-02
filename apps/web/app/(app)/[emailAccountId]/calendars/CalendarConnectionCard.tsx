@@ -16,6 +16,7 @@ import {
   XCircle,
   ChevronDown,
   MoreHorizontalIcon,
+  RefreshCwIcon,
 } from "lucide-react";
 import { CalendarList } from "./CalendarList";
 import { useAction } from "next-safe-action/hooks";
@@ -40,6 +41,10 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Separator } from "@/components/ui/separator";
+import { toastError } from "@/components/Toast";
+import { captureException } from "@/utils/error";
+import { redirectToSafeUrl } from "@/utils/redirect";
+import { fetchCalendarAuthUrl, getKnownErrorMessage } from "./ConnectCalendar";
 
 type CalendarConnection = GetCalendarsResponse["connections"][0];
 
@@ -74,6 +79,7 @@ export function CalendarConnectionCard({
     Record<string, boolean>
   >({});
   const [isOpen, setIsOpen] = useState(false);
+  const [isReconnecting, setIsReconnecting] = useState(false);
 
   const providerInfo = getProviderInfo(connection.provider);
 
@@ -104,6 +110,29 @@ export function CalendarConnectionCard({
     ) {
       executeDisconnect({ connectionId: connection.id });
       mutate();
+    }
+  };
+
+  const handleReconnect = async () => {
+    const provider =
+      connection.provider === "microsoft" ? "microsoft" : "google";
+    setIsReconnecting(true);
+    try {
+      const url = await fetchCalendarAuthUrl(provider, emailAccountId);
+      redirectToSafeUrl(url, { allowExternal: true });
+    } catch (error) {
+      captureException(error, {
+        extra: { context: "Calendar OAuth reconnect" },
+      });
+      toastError({
+        title:
+          provider === "microsoft"
+            ? t`Error initiating Microsoft calendar connection`
+            : t`Error initiating Google calendar connection`,
+        description:
+          getKnownErrorMessage(error) ?? t`Please try again or contact support`,
+      });
+      setIsReconnecting(false);
     }
   };
 
@@ -185,7 +214,7 @@ export function CalendarConnectionCard({
                 <Button
                   type="button"
                   aria-label={t`Calendar options`}
-                  disabled={isDisconnecting}
+                  disabled={isDisconnecting || isReconnecting}
                   variant="ghostMuted"
                   size="iconSm"
                 >
@@ -193,6 +222,12 @@ export function CalendarConnectionCard({
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
+                {!connection.isConnected && (
+                  <DropdownMenuItem onSelect={handleReconnect}>
+                    <RefreshCwIcon className="mr-2 size-4" />
+                    <Trans>Reconnect</Trans>
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuItem
                   onSelect={(e) => {
                     e.preventDefault();
