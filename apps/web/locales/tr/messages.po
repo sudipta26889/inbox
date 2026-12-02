@@ -5522,6 +5522,7 @@ msgstr "Soğuk e-posta engelleyici etkinleştirilirken hata oluştu"
 msgid "Error fetching preview"
 msgstr "Önizleme alınırken hata oluştu"
 
+#: app/(app)/[emailAccountId]/calendars/CalendarConnectionCard.tsx
 #: app/(app)/[emailAccountId]/calendars/ConnectCalendar.tsx
 msgid "Error initiating Google calendar connection"
 msgstr "Google Calendar bağlantısı başlatılırken hata oluştu"
@@ -5534,6 +5535,7 @@ msgstr "Google Drive bağlantısı başlatılırken hata oluştu"
 msgid "Error initiating Google link"
 msgstr "Google bağlantısı başlatılırken hata oluştu"
 
+#: app/(app)/[emailAccountId]/calendars/CalendarConnectionCard.tsx
 #: app/(app)/[emailAccountId]/calendars/ConnectCalendar.tsx
 msgid "Error initiating Microsoft calendar connection"
 msgstr "Microsoft Calendar bağlantısı başlatılırken hata oluştu"
@@ -10292,6 +10294,7 @@ msgstr "Lütfen en az bir klasör seçin ve dosyaları nasıl düzenlediğinizi 
 msgid "Please try again"
 msgstr "Lütfen tekrar deneyin"
 
+#: app/(app)/[emailAccountId]/calendars/CalendarConnectionCard.tsx
 #: app/(app)/[emailAccountId]/calendars/ConnectCalendar.tsx
 #: app/(app)/[emailAccountId]/drive/ConnectDrive.tsx
 #: app/(app)/accounts/AddAccount.tsx
@@ -10750,6 +10753,7 @@ msgstr "Alıcı"
 msgid "recipients"
 msgstr "alıcılar"
 
+#: app/(app)/[emailAccountId]/calendars/CalendarConnectionCard.tsx
 #: app/(app)/[emailAccountId]/compose/ComposeContactRecipientField.tsx
 #: app/(app)/[emailAccountId]/integrations/IntegrationRow.tsx
 msgid "Reconnect"
@@ -12314,6 +12318,10 @@ msgstr ""
 #: app/(app)/settings/EmailOtpSection.tsx
 msgid "Sign in with {0}."
 msgstr "Şu hesapla oturum açın: {0}."
+
+#: app/(app)/[emailAccountId]/calendars/CalendarConnections.tsx
+msgid "Sign in with the account this calendar was connected with."
+msgstr "Bu takvimin bağlandığı hesapla oturum açın."
 
 #: app/(app)/[emailAccountId]/mail/MailAccountSwitcher.tsx
 #: components/NavUser.tsx

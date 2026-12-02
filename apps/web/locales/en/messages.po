@@ -5522,6 +5522,7 @@ msgstr "Error enabling cold email blocker"
 msgid "Error fetching preview"
 msgstr "Error fetching preview"
 
+#: app/(app)/[emailAccountId]/calendars/CalendarConnectionCard.tsx
 #: app/(app)/[emailAccountId]/calendars/ConnectCalendar.tsx
 msgid "Error initiating Google calendar connection"
 msgstr "Error initiating Google calendar connection"
@@ -5534,6 +5535,7 @@ msgstr "Error initiating Google Drive connection"
 msgid "Error initiating Google link"
 msgstr "Error initiating Google link"
 
+#: app/(app)/[emailAccountId]/calendars/CalendarConnectionCard.tsx
 #: app/(app)/[emailAccountId]/calendars/ConnectCalendar.tsx
 msgid "Error initiating Microsoft calendar connection"
 msgstr "Error initiating Microsoft calendar connection"
@@ -10292,6 +10294,7 @@ msgstr "Please select at least one folder and describe how you organize files."
 msgid "Please try again"
 msgstr "Please try again"
 
+#: app/(app)/[emailAccountId]/calendars/CalendarConnectionCard.tsx
 #: app/(app)/[emailAccountId]/calendars/ConnectCalendar.tsx
 #: app/(app)/[emailAccountId]/drive/ConnectDrive.tsx
 #: app/(app)/accounts/AddAccount.tsx
@@ -10750,6 +10753,7 @@ msgstr "Recipient"
 msgid "recipients"
 msgstr "recipients"
 
+#: app/(app)/[emailAccountId]/calendars/CalendarConnectionCard.tsx
 #: app/(app)/[emailAccountId]/compose/ComposeContactRecipientField.tsx
 #: app/(app)/[emailAccountId]/integrations/IntegrationRow.tsx
 msgid "Reconnect"
@@ -12314,6 +12318,10 @@ msgstr "Showing your top {0}. We'll keep spotting more as you use Inbox."
 #: app/(app)/settings/EmailOtpSection.tsx
 msgid "Sign in with {0}."
 msgstr "Sign in with {0}."
+
+#: app/(app)/[emailAccountId]/calendars/CalendarConnections.tsx
+msgid "Sign in with the account this calendar was connected with."
+msgstr "Sign in with the account this calendar was connected with."
 
 #: app/(app)/[emailAccountId]/mail/MailAccountSwitcher.tsx
 #: components/NavUser.tsx

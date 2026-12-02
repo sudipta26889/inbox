@@ -5522,6 +5522,7 @@ msgstr "Fout bij inschakelen van cold-emailblokkering"
 msgid "Error fetching preview"
 msgstr "Fout bij ophalen van voorbeeld"
 
+#: app/(app)/[emailAccountId]/calendars/CalendarConnectionCard.tsx
 #: app/(app)/[emailAccountId]/calendars/ConnectCalendar.tsx
 msgid "Error initiating Google calendar connection"
 msgstr "Fout bij starten van Google-agendaverbinding"
@@ -5534,6 +5535,7 @@ msgstr "Fout bij starten van Google Drive-verbinding"
 msgid "Error initiating Google link"
 msgstr "Fout bij starten van Google-koppeling"
 
+#: app/(app)/[emailAccountId]/calendars/CalendarConnectionCard.tsx
 #: app/(app)/[emailAccountId]/calendars/ConnectCalendar.tsx
 msgid "Error initiating Microsoft calendar connection"
 msgstr "Fout bij starten van Microsoft-agendaverbinding"
@@ -10292,6 +10294,7 @@ msgstr "Selecteer minstens één map en beschrijf hoe je bestanden organiseert."
 msgid "Please try again"
 msgstr "Probeer het opnieuw"
 
+#: app/(app)/[emailAccountId]/calendars/CalendarConnectionCard.tsx
 #: app/(app)/[emailAccountId]/calendars/ConnectCalendar.tsx
 #: app/(app)/[emailAccountId]/drive/ConnectDrive.tsx
 #: app/(app)/accounts/AddAccount.tsx
@@ -10750,6 +10753,7 @@ msgstr "Ontvanger"
 msgid "recipients"
 msgstr "ontvangers"
 
+#: app/(app)/[emailAccountId]/calendars/CalendarConnectionCard.tsx
 #: app/(app)/[emailAccountId]/compose/ComposeContactRecipientField.tsx
 #: app/(app)/[emailAccountId]/integrations/IntegrationRow.tsx
 msgid "Reconnect"
@@ -12314,6 +12318,10 @@ msgstr ""
 #: app/(app)/settings/EmailOtpSection.tsx
 msgid "Sign in with {0}."
 msgstr "Inloggen met {0}."
+
+#: app/(app)/[emailAccountId]/calendars/CalendarConnections.tsx
+msgid "Sign in with the account this calendar was connected with."
+msgstr "Log in met het account waarmee deze agenda was verbonden."
 
 #: app/(app)/[emailAccountId]/mail/MailAccountSwitcher.tsx
 #: components/NavUser.tsx

@@ -5522,6 +5522,7 @@ msgstr "Błąd włączania blokady cold e-maili"
 msgid "Error fetching preview"
 msgstr "Błąd pobierania podglądu"
 
+#: app/(app)/[emailAccountId]/calendars/CalendarConnectionCard.tsx
 #: app/(app)/[emailAccountId]/calendars/ConnectCalendar.tsx
 msgid "Error initiating Google calendar connection"
 msgstr "Błąd inicjowania połączenia z kalendarzem Google"
@@ -5534,6 +5535,7 @@ msgstr "Błąd inicjowania połączenia z Google Drive"
 msgid "Error initiating Google link"
 msgstr "Błąd inicjowania łączenia z Google"
 
+#: app/(app)/[emailAccountId]/calendars/CalendarConnectionCard.tsx
 #: app/(app)/[emailAccountId]/calendars/ConnectCalendar.tsx
 msgid "Error initiating Microsoft calendar connection"
 msgstr "Błąd inicjowania połączenia z kalendarzem Microsoft"
@@ -10292,6 +10294,7 @@ msgstr "Wybierz co najmniej jeden folder i opisz, jak porządkujesz pliki."
 msgid "Please try again"
 msgstr "Spróbuj ponownie"
 
+#: app/(app)/[emailAccountId]/calendars/CalendarConnectionCard.tsx
 #: app/(app)/[emailAccountId]/calendars/ConnectCalendar.tsx
 #: app/(app)/[emailAccountId]/drive/ConnectDrive.tsx
 #: app/(app)/accounts/AddAccount.tsx
@@ -10750,6 +10753,7 @@ msgstr "Odbiorca"
 msgid "recipients"
 msgstr "odbiorcy"
 
+#: app/(app)/[emailAccountId]/calendars/CalendarConnectionCard.tsx
 #: app/(app)/[emailAccountId]/compose/ComposeContactRecipientField.tsx
 #: app/(app)/[emailAccountId]/integrations/IntegrationRow.tsx
 msgid "Reconnect"
@@ -12314,6 +12318,10 @@ msgstr ""
 #: app/(app)/settings/EmailOtpSection.tsx
 msgid "Sign in with {0}."
 msgstr "Zaloguj się przez {0}."
+
+#: app/(app)/[emailAccountId]/calendars/CalendarConnections.tsx
+msgid "Sign in with the account this calendar was connected with."
+msgstr "Zaloguj się na konto, za pomocą którego połączono ten kalendarz."
 
 #: app/(app)/[emailAccountId]/mail/MailAccountSwitcher.tsx
 #: components/NavUser.tsx

@@ -40,19 +40,9 @@ export function ConnectCalendar({
     });
     setIsConnectingGoogle(true);
     try {
-      const response = await fetchWithAccount({
-        url: "/api/google/calendar/auth-url",
-        emailAccountId,
-        init: { headers: { "Content-Type": "application/json" } },
-      });
-
-      if (!response.ok) {
-        throw new Error("Failed to initiate Google calendar connection");
-      }
-
-      const data: GetCalendarAuthUrlResponse = await response.json();
+      const url = await fetchCalendarAuthUrl("google", emailAccountId);
       setOnboardingReturnCookie();
-      redirectToSafeUrl(data.url, { allowExternal: true });
+      redirectToSafeUrl(url, { allowExternal: true });
     } catch (error) {
       analytics.captureAction("calendar_connect_start_failed", {
         provider: "google",
@@ -62,7 +52,8 @@ export function ConnectCalendar({
       });
       toastError({
         title: t`Error initiating Google calendar connection`,
-        description: t`Please try again or contact support`,
+        description:
+          getKnownErrorMessage(error) ?? t`Please try again or contact support`,
       });
       setIsConnectingGoogle(false);
     }
@@ -75,19 +66,9 @@ export function ConnectCalendar({
     });
     setIsConnectingMicrosoft(true);
     try {
-      const response = await fetchWithAccount({
-        url: "/api/outlook/calendar/auth-url",
-        emailAccountId,
-        init: { headers: { "Content-Type": "application/json" } },
-      });
-
-      if (!response.ok) {
-        throw new Error("Failed to initiate Microsoft calendar connection");
-      }
-
-      const data: GetCalendarAuthUrlResponse = await response.json();
+      const url = await fetchCalendarAuthUrl("microsoft", emailAccountId);
       setOnboardingReturnCookie();
-      redirectToSafeUrl(data.url, { allowExternal: true });
+      redirectToSafeUrl(url, { allowExternal: true });
     } catch (error) {
       analytics.captureAction("calendar_connect_start_failed", {
         provider: "microsoft",
@@ -97,7 +78,8 @@ export function ConnectCalendar({
       });
       toastError({
         title: t`Error initiating Microsoft calendar connection`,
-        description: t`Please try again or contact support`,
+        description:
+          getKnownErrorMessage(error) ?? t`Please try again or contact support`,
       });
       setIsConnectingMicrosoft(false);
     }
@@ -138,4 +120,31 @@ export function ConnectCalendar({
       </Button>
     </div>
   );
+}
+
+export async function fetchCalendarAuthUrl(
+  provider: "google" | "microsoft",
+  emailAccountId: string,
+) {
+  const path = provider === "google" ? "google" : "outlook";
+  const response = await fetchWithAccount({
+    url: `/api/${path}/calendar/auth-url`,
+    emailAccountId,
+    init: { headers: { "Content-Type": "application/json" } },
+  });
+
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw Object.assign(
+      new Error(`Failed to initiate ${provider} calendar connection`),
+      { knownError: body?.isKnownError ? body.error : undefined },
+    );
+  }
+
+  const data: GetCalendarAuthUrlResponse = await response.json();
+  return data.url;
+}
+
+export function getKnownErrorMessage(error: unknown): string | undefined {
+  return (error as { knownError?: string }).knownError;
 }

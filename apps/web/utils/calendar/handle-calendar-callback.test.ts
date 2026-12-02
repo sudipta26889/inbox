@@ -93,6 +93,36 @@ describe("handleCalendarCallback", () => {
     expect(prisma.calendar.upsert).not.toHaveBeenCalled();
   });
 
+  it("lets a reconnect-only flow refresh the matching connection", async () => {
+    const response = await runCallback({ reconnectOnly: true });
+
+    expect(prisma.calendarConnection.update).toHaveBeenCalledExactlyOnceWith({
+      where: { id: connection.id },
+      data: {
+        accessToken: "fresh-access-token",
+        refreshToken: "fresh-refresh-token",
+        expiresAt,
+        isConnected: true,
+      },
+    });
+    expect(response.headers.get("location")).toContain(
+      "message=calendar_connected",
+    );
+  });
+
+  it("never creates a connection in a reconnect-only flow", async () => {
+    prisma.calendarConnection.findFirst.mockResolvedValue(null);
+
+    const response = await runCallback({ reconnectOnly: true });
+
+    expect(response.headers.get("location")).toBe(
+      "http://localhost:3000/email-account-id/calendars?error=reconnect_account_mismatch",
+    );
+    expect(prisma.calendarConnection.create).not.toHaveBeenCalled();
+    expect(prisma.calendarConnection.update).not.toHaveBeenCalled();
+    expect(setOAuthCodeResult).not.toHaveBeenCalled();
+  });
+
   it.each([
     undefined,
     null,
@@ -186,10 +216,11 @@ describe("handleCalendarCallback", () => {
   });
 });
 
-function runCallback() {
+function runCallback(options?: { reconnectOnly: true }) {
   const state = generateSignedOAuthState({
     emailAccountId: connection.emailAccountId,
     type: "calendar",
+    ...options,
   });
   const url = new URL("http://localhost:3000/api/google/calendar/callback");
   url.searchParams.set("code", code);

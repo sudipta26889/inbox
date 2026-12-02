@@ -1,11 +1,15 @@
-import { NextRequest } from "next/server";
+import { NextRequest, type NextResponse } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import prisma from "@/utils/__mocks__/prisma";
+import { CALENDAR_STATE_COOKIE_NAME } from "@/utils/calendar/constants";
 import { OWNER_ONLY_MESSAGE } from "@/utils/email-account-access";
+import { parseSignedOAuthState } from "@/utils/oauth/state";
 
 const { authState } = vi.hoisted(() => ({
   authState: { actorUserId: "owner" },
 }));
 
+vi.mock("@/utils/prisma");
 vi.mock("@/env", () => ({
   env: {
     AUTH_SECRET: "test-auth-secret",
@@ -40,7 +44,7 @@ describe("GET /api/outlook/calendar/auth-url", () => {
     authState.actorUserId = "owner";
   });
 
-  it("refuses a user the mailbox is shared with", async () => {
+  it("refuses a shared user when there is no microsoft connection", async () => {
     authState.actorUserId = "shared-user";
 
     const response = await callRoute();
@@ -48,6 +52,25 @@ describe("GET /api/outlook/calendar/auth-url", () => {
     expect(response.status).toBe(403);
     await expect(response.json()).resolves.toMatchObject({
       error: OWNER_ONLY_MESSAGE,
+    });
+    expect(prisma.calendarConnection.findFirst).toHaveBeenCalledWith({
+      where: { emailAccountId: "acct-1", provider: "microsoft" },
+      select: { id: true },
+    });
+  });
+
+  it("lets a shared user reconnect an existing connection only", async () => {
+    authState.actorUserId = "shared-user";
+    prisma.calendarConnection.findFirst.mockResolvedValue({
+      id: "connection-id",
+    } as never);
+
+    const response = await callRoute();
+
+    expect(response.status).toBe(200);
+    expect(readState(response)).toMatchObject({
+      emailAccountId: "acct-1",
+      reconnectOnly: true,
     });
   });
 
@@ -58,6 +81,7 @@ describe("GET /api/outlook/calendar/auth-url", () => {
     await expect(response.json()).resolves.toEqual({
       url: "https://auth.example.com/authorize",
     });
+    expect(readState(response)).not.toHaveProperty("reconnectOnly");
   });
 });
 
@@ -66,4 +90,9 @@ function callRoute() {
     new NextRequest("http://localhost:3000/api/outlook/calendar/auth-url"),
     {} as never,
   );
+}
+
+function readState(response: Response) {
+  const { cookies } = response as NextResponse;
+  return parseSignedOAuthState(cookies.get(CALENDAR_STATE_COOKIE_NAME)!.value);
 }
