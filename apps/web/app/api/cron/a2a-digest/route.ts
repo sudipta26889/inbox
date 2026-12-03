@@ -25,9 +25,10 @@ import { redis } from "@/utils/redis";
 export const maxDuration = 300;
 
 // The cron container polls on a fixed interval rather than at exact times, so
-// this route fires on the first poll inside the target hour and a Redis latch
-// keeps the rest of the hour idempotent.
-const DIGEST_HOUR = 9;
+// this route fires on the first poll inside the target window and a Redis latch
+// keeps the rest of the window idempotent.
+const DIGEST_START_HOUR = 9;
+const DIGEST_END_HOUR = 12; // exclusive
 const LATCH_TTL_SECONDS = 60 * 60 * 26;
 
 export const GET = withError("cron/a2a-digest", async (request) => {
@@ -73,7 +74,8 @@ async function runDueDigests(logger: Logger, { force = false } = {}) {
     const timeZone = user.emailAccounts[0]?.timezone || "UTC";
     const userLogger = logger.with({ userId, timeZone });
 
-    if (!force && getLocalHour(timeZone) !== DIGEST_HOUR) {
+    const hour = getLocalHour(timeZone);
+    if (!force && (hour < DIGEST_START_HOUR || hour >= DIGEST_END_HOUR)) {
       skipped += 1;
       continue;
     }
@@ -158,7 +160,7 @@ async function runDueDigests(logger: Logger, { force = false } = {}) {
       });
       generated += 1;
     } catch (error) {
-      // Release the latch so a later poll inside the same hour can retry.
+      // Release the latch so a later poll inside the window can retry.
       await redis.del(latchKey);
       userLogger.error("Failed to generate daily digest", { date, error });
 
@@ -171,11 +173,19 @@ async function runDueDigests(logger: Logger, { force = false } = {}) {
         error: error instanceof Error ? error.message : String(error),
       };
       await recordDigestRun({ userId: user.id, outcome });
-      await alertDigestFailure({
-        userId: user.id,
-        outcome,
-        logger: userLogger,
-      });
+      // Retries run all window long; one alert a day is enough.
+      const firstFailureToday = await redis.set(
+        `a2a-digest:alerted:${userId}:${date}`,
+        outcome.at,
+        { ex: LATCH_TTL_SECONDS, nx: true },
+      );
+      if (firstFailureToday) {
+        await alertDigestFailure({
+          userId: user.id,
+          outcome,
+          logger: userLogger,
+        });
+      }
 
       failed += 1;
     }

@@ -36,6 +36,9 @@ export type RenderInput = {
   previousRunMissed: boolean;
   selection: ReportSelection;
   selectionFailed: boolean;
+  /** Emails and threads the model never saw; the threads are also counted alone. */
+  uncheckedCount: number;
+  uncheckedThreadCount: number;
   calendarFailures: string[];
   candidates: Candidate[];
   replyItems: ReplyItem[];
@@ -214,13 +217,16 @@ function footerLine({
   staleReplyCount,
   candidates,
   selection,
+  uncheckedCount,
+  uncheckedThreadCount,
 }: RenderInput) {
   const parts: string[] = [];
   const candidateIds = new Set(candidates.map((c) => c.id));
   const picked = new Set(
     selection.items.map((i) => i.id).filter((id) => candidateIds.has(id)),
   );
-  const otherReviewed = candidateIds.size - picked.size;
+  const uncheckedEmails = uncheckedCount - uncheckedThreadCount;
+  const otherReviewed = candidateIds.size - picked.size - uncheckedEmails;
   const bulk = Object.entries(bulkCounts)
     .sort(([, a], [, b]) => b - a)
     .map(([name, count]) => `${count} ${name}`);
@@ -228,7 +234,13 @@ function footerLine({
   if (otherReviewed) parts.push(`${otherReviewed} other emails reviewed`);
   if (staleReplyCount)
     parts.push(`${staleReplyCount} reply threads older than 30 days`);
-  return parts.length ? `Skipped: ${parts.join(" · ")}` : null;
+  const lines: string[] = [];
+  if (uncheckedCount)
+    lines.push(
+      `${uncheckedCount} emails or threads could not be checked today; open your inbox for them.`,
+    );
+  if (parts.length) lines.push(`Skipped: ${parts.join(" · ")}`);
+  return lines.join("\n") || null;
 }
 
 function capLength(body: string, footer: string | null) {

@@ -138,7 +138,7 @@ export async function buildMorningReport({
   const candidates = reads.flatMap((read) => read.candidates.candidates);
   const replyItems = reads.flatMap((read) => read.replies.items);
 
-  const { droppedCount, ...selection } = sanitizeSelection(
+  const { uncheckedCount, uncheckedThreadCount, ...picks } =
     await aiSelectReportItems({
       emailAccount,
       candidates,
@@ -146,9 +146,12 @@ export async function buildMorningReport({
       memories: dedupeMemories(reads.flatMap((read) => read.memories)),
       now,
       timeZone,
-    }),
-    { candidates, replyItems },
-  );
+      logger,
+    });
+  const { droppedCount, ...selection } = sanitizeSelection(picks, {
+    candidates,
+    replyItems,
+  });
 
   if (droppedCount) {
     logger.warn("Morning report model returned unknown item IDs", {
@@ -164,6 +167,8 @@ export async function buildMorningReport({
     previousRunMissed:
       now.getTime() - since.getTime() > MISSED_RUN_THRESHOLD_MS,
     selection,
+    uncheckedCount,
+    uncheckedThreadCount,
     calendarFailures: reads
       .filter((read) => read.calendarFailed)
       .map((read) => read.accountEmail),
