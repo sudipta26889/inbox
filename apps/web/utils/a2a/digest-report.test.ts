@@ -86,6 +86,9 @@ describe("alertDigestFailure", () => {
 
     expect(mockNotifyOwner).toHaveBeenCalledTimes(1);
     expect(mockSendAutomationMessage).toHaveBeenCalledTimes(1);
+    expect(mockSendAutomationMessage.mock.calls[0][0].text).toContain(
+      "It keeps retrying until 12:00.",
+    );
   });
 });
 

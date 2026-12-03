@@ -1,10 +1,12 @@
 // utils/ai/morning-report/select-items.ts
+import chunk from "lodash/chunk";
 import { z } from "zod";
 import type { AgentMemory } from "@/utils/ai/assistant/agent-context";
 import { formatInUserTimezone } from "@/utils/date";
 import { createGenerateObject } from "@/utils/llms";
 import { getModel } from "@/utils/llms/model";
 import type { EmailAccountWithAI } from "@/utils/llms/types";
+import type { Logger } from "@/utils/logger";
 import type { Candidate } from "@/utils/morning-report/candidates";
 import type { ReplyItem } from "@/utils/morning-report/reply-state";
 
@@ -12,6 +14,9 @@ const MAX_NOTE_CHARS = 160;
 const MAX_FIELD_CHARS = 200;
 const MAX_MEMORIES = 30;
 const MAX_MEMORY_CHARS = 300;
+// ponytail: fixed line count, picked so one Flint call stays well under LiteLLM's
+// 300 s cut. Size by prompt tokens if long lines ever push a batch past it.
+const MAX_CANDIDATES_PER_CALL = 40;
 
 export const REPORT_SECTIONS = [
   "money",
@@ -53,6 +58,7 @@ export async function aiSelectReportItems({
   memories,
   now,
   timeZone,
+  logger,
 }: {
   emailAccount: EmailAccountWithAI;
   candidates: Candidate[];
@@ -60,8 +66,12 @@ export async function aiSelectReportItems({
   memories: AgentMemory[];
   now: Date;
   timeZone: string;
-}): Promise<ReportSelection> {
-  if (!candidates.length && !replyItems.length) return { items: [] };
+  logger: Logger;
+}): Promise<
+  ReportSelection & { uncheckedCount: number; uncheckedThreadCount: number }
+> {
+  if (!candidates.length && !replyItems.length)
+    return { items: [], uncheckedCount: 0, uncheckedThreadCount: 0 };
 
   const system = `You pick what belongs in a person's morning email report. You may ONLY reference IDs from the lists given. Anything you do not pick is only counted in the footer ("N other emails reviewed"), never shown; leaving out noise is correct, leaving out money, deadlines or security is the failure that matters.
 
@@ -84,7 +94,7 @@ Output: only a JSON object of exactly this shape, nothing else:
 {"items":[{"id":"1.3","section":"money","note":"ICICI card 7005: ₹2,62,900 converted to EMI"}]}
 section is one of: money, deadline, security, action, reply, waiting. If nothing qualifies, return {"items":[]}.`;
 
-  const prompt = `Now: ${formatInUserTimezone(now, timeZone, "EEEE d MMM yyyy, HH:mm")} (${timeZone})
+  const context = `Now: ${formatInUserTimezone(now, timeZone, "EEEE d MMM yyyy, HH:mm")} (${timeZone})
 
 <person_notes>
 ${
@@ -93,15 +103,7 @@ ${
     .map((memory) => `- ${neutralise(memory.content, MAX_MEMORY_CHARS)}`)
     .join("\n") || "(none)"
 }
-</person_notes>
-
-<emails>
-${candidates.map((candidate) => formatCandidateLine(candidate, timeZone)).join("\n")}
-</emails>
-
-<threads>
-${replyItems.map((item) => formatReplyLine(item, timeZone)).join("\n") || "(none)"}
-</threads>`;
+</person_notes>`;
 
   const modelOptions = getModel(emailAccount.user);
   const generateObject = createGenerateObject({
@@ -113,14 +115,56 @@ ${replyItems.map((item) => formatReplyLine(item, timeZone)).join("\n") || "(none
     promptHardening: { trust: "untrusted", level: "compact" },
   });
 
-  const result = await generateObject({
-    ...modelOptions,
-    instructions: system,
-    prompt,
-    schema: selectionSchema,
-  });
+  const batches = chunk(candidates, MAX_CANDIDATES_PER_CALL);
+  if (!batches.length) batches.push([]);
 
-  return result.object;
+  const items: ReportSelection["items"] = [];
+  let failedCount = 0;
+  let failedInARow = 0;
+  let uncheckedCount = 0;
+  let uncheckedThreadCount = 0;
+  let lastError: unknown;
+
+  // One at a time: the local model is a single shared machine.
+  for (const [index, batch] of batches.entries()) {
+    const threads = index === 0 ? replyItems : [];
+    const prompt = `${context}
+
+<emails>
+${batch.map((candidate) => formatCandidateLine(candidate, timeZone)).join("\n")}
+</emails>
+
+<threads>
+${threads.map((item) => formatReplyLine(item, timeZone)).join("\n") || "(none)"}
+</threads>`;
+
+    try {
+      const result = await generateObject({
+        ...modelOptions,
+        instructions: system,
+        prompt,
+        schema: selectionSchema,
+      });
+      items.push(...result.object.items);
+      failedInARow = 0;
+    } catch (error) {
+      failedCount++;
+      failedInARow++;
+      uncheckedCount += batch.length + threads.length;
+      uncheckedThreadCount += threads.length;
+      lastError = error;
+      logger.warn("Morning report batch failed", {
+        batch: index + 1,
+        size: batch.length,
+      });
+      // Two in a row means the model is down: fail the run so it retries later.
+      if (failedInARow === 2) throw error;
+    }
+  }
+
+  if (failedCount === batches.length) throw lastError;
+
+  return { items, uncheckedCount, uncheckedThreadCount };
 }
 
 export function sanitizeSelection(

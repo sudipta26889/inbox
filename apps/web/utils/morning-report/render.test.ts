@@ -213,6 +213,23 @@ describe("renderMorningReport", () => {
     expect(text).toContain("Skipped: 2 other emails reviewed");
   });
 
+  it("says how many emails could not be checked and does not call them reviewed", () => {
+    const text = renderMorningReport(
+      input({
+        candidates: [
+          cand("1.1", "me@gmail.com", "a@x.com", "One"),
+          cand("1.2", "me@gmail.com", "b@x.com", "Two"),
+          cand("1.3", "me@gmail.com", "c@x.com", "Three"),
+        ],
+        uncheckedCount: 5,
+        uncheckedThreadCount: 3,
+      }),
+    );
+    expect(text).toContain(
+      "5 emails or threads could not be checked today; open your inbox for them.\nSkipped: 1 other emails reviewed",
+    );
+  });
+
   it("flags unusable model output instead of reporting an all-clear", () => {
     const text = renderMorningReport(
       input({
@@ -307,6 +324,8 @@ function input(overrides: Partial<RenderInput>): RenderInput {
     failures: [],
     truncatedAccounts: [],
     selectionFailed: false,
+    uncheckedCount: 0,
+    uncheckedThreadCount: 0,
     calendarFailures: [],
     baseUrl: "https://inbox.example.com",
     ...overrides,

@@ -121,7 +121,7 @@ export async function alertDigestFailure({
     await sendAutomationMessage({
       channel,
       route: channel.route,
-      text: `Morning digest failed for ${outcome.date}.\n${outcome.error ?? "Unknown error"}${failedAccounts}\n\nNo morning report was sent. A later poll inside the 09:00 hour retries.`,
+      text: `Morning digest failed for ${outcome.date}.\n${outcome.error ?? "Unknown error"}${failedAccounts}\n\nNo morning report was sent. It keeps retrying until 12:00.`,
       logger,
     });
   } catch (error) {

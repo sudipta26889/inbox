@@ -1,6 +1,6 @@
 // utils/ai/morning-report/select-items.test.ts
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { getEmailAccount } from "@/__tests__/helpers";
+import { createTestLogger, getEmailAccount } from "@/__tests__/helpers";
 import type { Candidate } from "@/utils/morning-report/candidates";
 import type { ReplyItem } from "@/utils/morning-report/reply-state";
 
@@ -176,6 +176,7 @@ describe("aiSelectReportItems", () => {
       memories: [],
       now: new Date("2026-10-13T03:30:00Z"),
       timeZone: "Asia/Kolkata",
+      logger: createTestLogger(),
     });
 
     const options = mockGenerateObject.mock.calls[0][0];
@@ -184,4 +185,178 @@ describe("aiSelectReportItems", () => {
     expect(instructions).toContain("section is one of: money");
     expect(instructions).toContain("<security>");
   });
+
+  it("asks in sequential batches of 40, with the threads in the first only", async () => {
+    let inFlight = 0;
+    let maxInFlight = 0;
+    mockGenerateObject.mockImplementation(async () => {
+      maxInFlight = Math.max(maxInFlight, ++inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      inFlight--;
+      // Every batch repeats one id, so the merge has a duplicate to drop.
+      const call = mockGenerateObject.mock.calls.length;
+      return {
+        object: {
+          items: [
+            { id: "1.1", section: "money", note: "repeated" },
+            { id: `1.${call + 1}`, section: "action", note: "own" },
+          ],
+        },
+        usage: null,
+      };
+    });
+    const candidates = makeCandidates(95);
+
+    const result = await selectFrom({ candidates, replyItems: [thread] });
+
+    const prompts = mockGenerateObject.mock.calls.map(([o]) =>
+      String(o.prompt),
+    );
+    expect(prompts.map(countEmailLines)).toEqual([40, 40, 15]);
+    expect(maxInFlight).toBe(1);
+    expect(prompts[0]).toContain("[1.r1]");
+    for (const prompt of prompts.slice(1)) {
+      expect(prompt).not.toContain("[1.r1]");
+      expect(prompt).toMatch(/<threads>\n\(none\)\n<\/threads>/);
+    }
+    expect(
+      sanitizeSelection(result, {
+        candidates,
+        replyItems: [thread],
+      }).items.map((item) => item.id),
+    ).toEqual(["1.1", "1.2", "1.3", "1.4"]);
+  });
+
+  it("makes one call when there are only reply threads", async () => {
+    await selectFrom({ candidates: [], replyItems: [thread] });
+
+    expect(mockGenerateObject).toHaveBeenCalledOnce();
+    expect(String(mockGenerateObject.mock.calls[0][0].prompt)).toContain(
+      "[1.r1]",
+    );
+  });
+
+  it("keeps the other batches when one fails", async () => {
+    mockGenerateObject
+      .mockResolvedValueOnce(picked("1.1"))
+      .mockRejectedValueOnce(new Error("model failed"))
+      .mockResolvedValueOnce(picked("1.81"));
+    const logger = createTestLogger();
+    const warn = vi.spyOn(logger, "warn");
+
+    const result = await selectFrom({
+      candidates: makeCandidates(95),
+      logger,
+    });
+
+    expect(result.items.map((item) => item.id)).toEqual(["1.1", "1.81"]);
+    expect(result.uncheckedCount).toBe(40);
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      "Morning report batch failed",
+      { batch: 2, size: 40 },
+    );
+  });
+
+  it("counts the threads of a failed first batch as unchecked", async () => {
+    mockGenerateObject
+      .mockRejectedValueOnce(new Error("first"))
+      .mockResolvedValueOnce(picked("1.41"));
+
+    const result = await selectFrom({
+      candidates: makeCandidates(41),
+      replyItems: [thread],
+    });
+
+    expect(result).toMatchObject({
+      uncheckedCount: 41,
+      uncheckedThreadCount: 1,
+    });
+  });
+
+  it("stops after two failed batches in a row", async () => {
+    mockGenerateObject
+      .mockRejectedValueOnce(new Error("first"))
+      .mockRejectedValueOnce(new Error("second"));
+
+    await expect(
+      selectFrom({ candidates: makeCandidates(95) }),
+    ).rejects.toThrow("second");
+    expect(mockGenerateObject).toHaveBeenCalledTimes(2);
+  });
+
+  it("carries on when failures are not in a row", async () => {
+    mockGenerateObject
+      .mockRejectedValueOnce(new Error("first"))
+      .mockResolvedValueOnce(picked("1.41"))
+      .mockRejectedValueOnce(new Error("third"));
+
+    const result = await selectFrom({ candidates: makeCandidates(95) });
+
+    expect(result.uncheckedCount).toBe(55);
+  });
+
+  it("throws when the only batch fails", async () => {
+    mockGenerateObject.mockRejectedValueOnce(new Error("only"));
+
+    await expect(selectFrom({ candidates: makeCandidates(3) })).rejects.toThrow(
+      "only",
+    );
+  });
 });
+
+const thread = {
+  id: "1.r1",
+  kind: "awaiting",
+  sentAt: new Date("2026-10-10T03:00:00Z"),
+  accountEmail: "me@example.com",
+  counterpart: "vendor@example.com",
+  subject: "Quote",
+} as ReplyItem;
+
+function selectFrom({
+  candidates,
+  replyItems = [],
+  logger = createTestLogger(),
+}: {
+  candidates: Candidate[];
+  replyItems?: ReplyItem[];
+  logger?: ReturnType<typeof createTestLogger>;
+}) {
+  return aiSelectReportItems({
+    emailAccount: getEmailAccount(),
+    candidates,
+    replyItems,
+    memories: [],
+    now: new Date("2026-10-13T03:30:00Z"),
+    timeZone: "Asia/Kolkata",
+    logger,
+  });
+}
+
+function makeCandidates(count: number) {
+  return Array.from(
+    { length: count },
+    (_, index) =>
+      ({
+        id: `1.${index + 1}`,
+        subject: "Card statement",
+        from: "bank@example.com",
+        date: new Date("2026-10-13T03:00:00Z"),
+        snippet: "Amount due",
+        accountEmail: "me@example.com",
+        count: 1,
+        rules: [],
+      }) as unknown as Candidate,
+  );
+}
+
+function countEmailLines(prompt: string) {
+  return prompt.match(/^\[1\.\d+\]/gm)?.length ?? 0;
+}
+
+function picked(id: string) {
+  return {
+    object: { items: [{ id, section: "money", note: "n" }] },
+    usage: null,
+  };
+}
