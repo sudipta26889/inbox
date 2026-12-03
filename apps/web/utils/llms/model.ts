@@ -48,7 +48,7 @@ const liteLlmFetch = ((input, init) =>
   undiciFetch(input as Parameters<typeof undiciFetch>[0], {
     ...(init as Parameters<typeof undiciFetch>[1]),
     dispatcher: liteLlmAgent,
-  })) as typeof fetch;
+  })) as unknown as typeof fetch;
 
 export type ModelType = "default" | "economy" | "chat" | "nano" | "draft";
 
