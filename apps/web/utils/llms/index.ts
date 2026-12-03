@@ -377,7 +377,7 @@ export function createGenerateText({
         interactive: effectiveModelOptions.interactive,
         label,
         logger,
-        run: () =>
+        run: (queueOptions) =>
           generateText(
             {
               ...protectedRequestOptions,
@@ -397,6 +397,7 @@ export function createGenerateText({
               }),
               providerOptions,
               model: bridged.model,
+              ...queueOptions,
             },
             ...restArgs,
           ),
@@ -627,7 +628,11 @@ export function createGenerateObject({
           interactive: effectiveModelOptions.interactive,
           label,
           logger,
-          run: () => generateObject<SCHEMA, OUTPUT, RESULT>(request),
+          run: (queueOptions) =>
+            generateObject<SCHEMA, OUTPUT, RESULT>({
+              ...request,
+              ...queueOptions,
+            }),
         });
       } catch (error) {
         if (
