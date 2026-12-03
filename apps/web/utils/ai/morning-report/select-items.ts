@@ -70,11 +70,9 @@ export async function aiSelectReportItems({
   now: Date;
   timeZone: string;
   logger: Logger;
-}): Promise<
-  ReportSelection & { uncheckedCount: number; uncheckedThreadCount: number }
-> {
+}): Promise<ReportSelection & { uncheckedIds: string[] }> {
   if (!candidates.length && !replyItems.length)
-    return { items: [], uncheckedCount: 0, uncheckedThreadCount: 0 };
+    return { items: [], uncheckedIds: [] };
 
   const system = `You pick what belongs in a person's morning email report. You may ONLY reference IDs from the lists given. Anything you do not pick is only counted in the footer ("N other emails reviewed"), never shown; leaving out noise is correct, leaving out money, deadlines or security is the failure that matters.
 
@@ -122,11 +120,8 @@ ${
   if (!batches.length) batches.push([]);
 
   const items: ReportSelection["items"] = [];
-  let failedCount = 0;
+  const uncheckedIds: string[] = [];
   let failedInARow = 0;
-  let uncheckedCount = 0;
-  let uncheckedThreadCount = 0;
-  let lastError: unknown;
 
   // One at a time: the local model is a single shared machine.
   for (const [index, batch] of batches.entries()) {
@@ -141,34 +136,35 @@ ${batch.map((candidate) => formatCandidateLine(candidate, timeZone)).join("\n")}
 ${threads.map((item) => formatReplyLine(item, timeZone)).join("\n") || "(none)"}
 </threads>`;
 
-    try {
-      const result = await generateObject({
-        ...modelOptions,
-        instructions: system,
-        prompt,
-        schema: selectionSchema,
-        maxOutputTokens: MAX_OUTPUT_TOKENS,
-      });
-      items.push(...result.object.items);
-      failedInARow = 0;
-    } catch (error) {
-      failedCount++;
-      failedInARow++;
-      uncheckedCount += batch.length + threads.length;
-      uncheckedThreadCount += threads.length;
-      lastError = error;
-      logger.warn("Morning report batch failed", {
-        batch: index + 1,
-        size: batch.length,
-      });
-      // Two in a row means the model is down: fail the run so it retries later.
-      if (failedInARow === 2) throw error;
+    // Two failures in a row mean the model is down: stop asking.
+    if (failedInARow < 2) {
+      try {
+        const result = await generateObject({
+          ...modelOptions,
+          instructions: system,
+          prompt,
+          schema: selectionSchema,
+          maxOutputTokens: MAX_OUTPUT_TOKENS,
+        });
+        items.push(...result.object.items);
+        failedInARow = 0;
+        continue;
+      } catch (error) {
+        failedInARow++;
+        logger.warn("Morning report batch failed", {
+          batch: index + 1,
+          size: batch.length,
+          // Name only: gateway and parse errors can echo mail text or model
+          // output.
+          error: error instanceof Error ? error.name : "unknown",
+        });
+      }
     }
+
+    uncheckedIds.push(...[...batch, ...threads].map((item) => item.id));
   }
 
-  if (failedCount === batches.length) throw lastError;
-
-  return { items, uncheckedCount, uncheckedThreadCount };
+  return { items, uncheckedIds };
 }
 
 export function sanitizeSelection(
