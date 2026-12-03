@@ -208,6 +208,30 @@ describe("Flint batch harness in createGenerateObject / createGenerateText", () 
     expect(mockGenerateText.mock.calls[0][0].maxOutputTokens).toBe(8192);
   });
 
+  // The SDK's own retries would run inside the queue slot.
+  it.each([
+    { name: "a queued Flint", modelName: FLINT, maxRetries: 0 },
+    {
+      name: "an interactive Flint",
+      modelName: FLINT,
+      interactive: true,
+      maxRetries: undefined,
+    },
+    { name: "a non-Flint", modelName: "gpt-oss-20b", maxRetries: undefined },
+  ])("sets maxRetries $maxRetries on $name call", async ({
+    maxRetries,
+    ...options
+  }) => {
+    const generateObject = await createObject(options);
+    const generateText = await createText(options);
+
+    await generateObject(objectArgs);
+    await generateText({ prompt: "hello" } as never);
+
+    expect(mockGenerateObject.mock.calls[0][0].maxRetries).toBe(maxRetries);
+    expect(mockGenerateText.mock.calls[0][0].maxRetries).toBe(maxRetries);
+  });
+
   it("defers a text call that waited past the cap as unavailable", async () => {
     vi.useFakeTimers();
     const blocker = deferred();

@@ -51,9 +51,10 @@ export async function withFlintStream<T>({
   interactive?: boolean;
   label: string;
   logger: Logger;
-  run: () => Promise<T>;
+  /** `callOptions` must be spread into the model call. */
+  run: (callOptions: { maxRetries?: number }) => Promise<T>;
 }): Promise<T> {
-  if (!isFlintModel(modelName) || interactive) return run();
+  if (!isFlintModel(modelName) || interactive) return run({});
 
   const queuedAt = Date.now();
   const waitController = new AbortController();
@@ -72,7 +73,9 @@ export async function withFlintStream<T>({
         const startedAt = Date.now();
         let completionTokens: number | undefined;
         try {
-          const result = await run();
+          // The SDK's own retries would run inside the queue slot; the outer
+          // retry wrappers retry outside it and queue again.
+          const result = await run({ maxRetries: 0 });
           completionTokens = (
             result as { usage?: { outputTokens?: number } } | null
           )?.usage?.outputTokens;
