@@ -44,9 +44,12 @@ const liteLlmAgent = new Agent({
   headersTimeout: LITELLM_TIMEOUT_MS,
   bodyTimeout: LITELLM_TIMEOUT_MS,
 });
-const liteLlmFetch = ((input, init) =>
-  undiciFetch(input as Parameters<typeof undiciFetch>[0], {
-    ...(init as Parameters<typeof undiciFetch>[1]),
+const liteLlmFetch = ((
+  input: Parameters<typeof undiciFetch>[0],
+  init?: Parameters<typeof undiciFetch>[1],
+) =>
+  undiciFetch(input, {
+    ...init,
     dispatcher: liteLlmAgent,
   })) as unknown as typeof fetch;
 
