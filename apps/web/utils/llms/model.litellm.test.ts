@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { env } from "@/env";
+import { fetch as undiciFetch } from "undici";
 import { getModel } from "./model";
 
 // Every model call goes through the homelab LiteLLM gateway. The deployment
@@ -9,6 +10,18 @@ import { getModel } from "./model";
 // both resolve to it.
 vi.mock("@ai-sdk/openai-compatible", () => ({
   createOpenAICompatible: vi.fn(() => (model: string) => ({ model })),
+}));
+
+const { agentOptions } = vi.hoisted(() => ({ agentOptions: [] as unknown[] }));
+
+vi.mock("undici", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("undici")>()),
+  Agent: class {
+    constructor(options: unknown) {
+      agentOptions.push(options);
+    }
+  },
+  fetch: vi.fn(),
 }));
 
 vi.mock("@/env", () => ({
@@ -38,7 +51,27 @@ describe("LiteLLM provider", () => {
       baseURL: "http://litellm.test/v1",
       supportsStructuredOutputs: true,
       apiKey: "deployment-key",
+      fetch: expect.any(Function),
     });
+  });
+
+  // The gateway can answer after its own 300 s cut, via its fallback model.
+  it("waits past undici's 300 s default and keeps the caller's abort signal", async () => {
+    getModel({ aiProvider: null, aiModel: null, aiApiKey: null });
+    const { fetch: gatewayFetch } = vi.mocked(createOpenAICompatible).mock
+      .calls[0][0];
+    const { signal } = new AbortController();
+
+    await gatewayFetch!("http://litellm.test/v1/chat/completions", { signal });
+
+    expect(agentOptions).toContainEqual({
+      headersTimeout: 900_000,
+      bodyTimeout: 900_000,
+    });
+    expect(undiciFetch).toHaveBeenCalledWith(
+      "http://litellm.test/v1/chat/completions",
+      { signal, dispatcher: expect.anything() },
+    );
   });
 
   // Flint rejects response_format json_object with HTTP 400; the SDK sends

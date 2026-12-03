@@ -12,6 +12,7 @@ import { createGateway } from "@ai-sdk/gateway";
 import { createOllama } from "ollama-ai-provider-v2";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { createCerebras } from "@ai-sdk/cerebras";
+import { Agent, fetch as undiciFetch } from "undici";
 import { env } from "@/env";
 import { Provider } from "@/utils/llms/config";
 import type { UserAIFields } from "@/utils/llms/types";
@@ -34,6 +35,20 @@ const REASONING_EFFORT_BY_MODEL_TYPE = {
 } as const satisfies Record<ModelType, "low" | "medium">;
 
 const logger = createScopedLogger("llms/model");
+
+// The gateway may answer after its own 300 s cut, through its fallback model,
+// and undici's 300 s default would hang up first. Callers that need to give up
+// sooner pass an abort signal.
+const LITELLM_TIMEOUT_MS = 15 * 60 * 1000;
+const liteLlmAgent = new Agent({
+  headersTimeout: LITELLM_TIMEOUT_MS,
+  bodyTimeout: LITELLM_TIMEOUT_MS,
+});
+const liteLlmFetch = ((input, init) =>
+  undiciFetch(input as Parameters<typeof undiciFetch>[0], {
+    ...(init as Parameters<typeof undiciFetch>[1]),
+    dispatcher: liteLlmAgent,
+  })) as typeof fetch;
 
 export type ModelType = "default" | "economy" | "chat" | "nano" | "draft";
 
@@ -374,6 +389,7 @@ function selectModel(
         baseURL: env.LITELLM_BASE_URL || "http://localhost:4000/v1",
         supportsStructuredOutputs: true,
         apiKey: resolveApiKey(aiApiKey, undefined),
+        fetch: liteLlmFetch,
       });
       return {
         provider: Provider.LITELLM,
