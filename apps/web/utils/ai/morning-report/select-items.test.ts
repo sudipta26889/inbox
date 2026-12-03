@@ -241,7 +241,7 @@ describe("aiSelectReportItems", () => {
   it("keeps the other batches when one fails", async () => {
     mockGenerateObject
       .mockResolvedValueOnce(picked("1.1"))
-      .mockRejectedValueOnce(new Error("model failed"))
+      .mockRejectedValueOnce(new TypeError("Your OTP is 123456, Asha"))
       .mockResolvedValueOnce(picked("1.81"));
     const logger = createTestLogger();
     const warn = vi.spyOn(logger, "warn");
@@ -252,14 +252,15 @@ describe("aiSelectReportItems", () => {
     });
 
     expect(result.items.map((item) => item.id)).toEqual(["1.1", "1.81"]);
-    expect(result.uncheckedCount).toBe(40);
+    expect(result.uncheckedIds).toEqual(ids(41, 80));
     expect(warn).toHaveBeenCalledExactlyOnceWith(
       "Morning report batch failed",
-      { batch: 2, size: 40 },
+      { batch: 2, size: 40, error: "TypeError" },
     );
+    expect(JSON.stringify(warn.mock.calls)).not.toMatch(/OTP|123456|Asha/);
   });
 
-  it("counts the threads of a failed first batch as unchecked", async () => {
+  it("lists the threads of a failed first batch as unchecked", async () => {
     mockGenerateObject
       .mockRejectedValueOnce(new Error("first"))
       .mockResolvedValueOnce(picked("1.41"));
@@ -269,21 +270,34 @@ describe("aiSelectReportItems", () => {
       replyItems: [thread],
     });
 
-    expect(result).toMatchObject({
-      uncheckedCount: 41,
-      uncheckedThreadCount: 1,
-    });
+    expect(result.uncheckedIds).toEqual([...ids(1, 40), "1.r1"]);
   });
 
-  it("stops after two failed batches in a row", async () => {
-    mockGenerateObject
-      .mockRejectedValueOnce(new Error("first"))
-      .mockRejectedValueOnce(new Error("second"));
+  it("stops asking after two failures in a row and leaves the rest unchecked", async () => {
+    mockGenerateObject.mockRejectedValue(new Error("down"));
 
-    await expect(
-      selectFrom({ candidates: makeCandidates(95) }),
-    ).rejects.toThrow("second");
+    const result = await selectFrom({
+      candidates: makeCandidates(95),
+      replyItems: [thread],
+    });
+
     expect(mockGenerateObject).toHaveBeenCalledTimes(2);
+    expect(result.items).toEqual([]);
+    expect([...result.uncheckedIds].sort()).toEqual(
+      [...ids(1, 95), "1.r1"].sort(),
+    );
+  });
+
+  it("keeps what was picked before the model went down", async () => {
+    mockGenerateObject
+      .mockResolvedValueOnce(picked("1.1"))
+      .mockRejectedValue(new Error("down"));
+
+    const result = await selectFrom({ candidates: makeCandidates(135) });
+
+    expect(mockGenerateObject).toHaveBeenCalledTimes(3);
+    expect(result.items.map((item) => item.id)).toEqual(["1.1"]);
+    expect(result.uncheckedIds).toEqual(ids(41, 135));
   });
 
   it("carries on when failures are not in a row", async () => {
@@ -294,15 +308,15 @@ describe("aiSelectReportItems", () => {
 
     const result = await selectFrom({ candidates: makeCandidates(95) });
 
-    expect(result.uncheckedCount).toBe(55);
+    expect(result.uncheckedIds).toEqual([...ids(1, 40), ...ids(81, 95)]);
   });
 
-  it("throws when the only batch fails", async () => {
+  it("resolves when the only batch fails", async () => {
     mockGenerateObject.mockRejectedValueOnce(new Error("only"));
 
-    await expect(selectFrom({ candidates: makeCandidates(3) })).rejects.toThrow(
-      "only",
-    );
+    await expect(
+      selectFrom({ candidates: makeCandidates(3) }),
+    ).resolves.toEqual({ items: [], uncheckedIds: ids(1, 3) });
   });
 });
 
@@ -361,4 +375,8 @@ function picked(id: string) {
     object: { items: [{ id, section: "money", note: "n" }] },
     usage: null,
   };
+}
+
+function ids(from: number, to: number) {
+  return Array.from({ length: to - from + 1 }, (_, i) => `1.${from + i}`);
 }

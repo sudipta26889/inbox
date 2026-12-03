@@ -138,16 +138,15 @@ export async function buildMorningReport({
   const candidates = reads.flatMap((read) => read.candidates.candidates);
   const replyItems = reads.flatMap((read) => read.replies.items);
 
-  const { uncheckedCount, uncheckedThreadCount, ...picks } =
-    await aiSelectReportItems({
-      emailAccount,
-      candidates,
-      replyItems,
-      memories: dedupeMemories(reads.flatMap((read) => read.memories)),
-      now,
-      timeZone,
-      logger,
-    });
+  const { uncheckedIds, ...picks } = await aiSelectReportItems({
+    emailAccount,
+    candidates,
+    replyItems,
+    memories: dedupeMemories(reads.flatMap((read) => read.memories)),
+    now,
+    timeZone,
+    logger,
+  });
   const { droppedCount, ...selection } = sanitizeSelection(picks, {
     candidates,
     replyItems,
@@ -167,8 +166,7 @@ export async function buildMorningReport({
     previousRunMissed:
       now.getTime() - since.getTime() > MISSED_RUN_THRESHOLD_MS,
     selection,
-    uncheckedCount,
-    uncheckedThreadCount,
+    uncheckedIds,
     calendarFailures: reads
       .filter((read) => read.calendarFailed)
       .map((read) => read.accountEmail),

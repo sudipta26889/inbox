@@ -13,6 +13,11 @@ import type { ReplyItem } from "./reply-state";
 
 // Telegram cuts at 4096 and the adapter adds nothing; keep headroom.
 export const MAX_REPORT_CHARS = 3800;
+const MAX_PLAIN_SENDER_CHARS = 60;
+const MAX_PLAIN_SUBJECT_CHARS = 100;
+// ponytail: one-time codes must not leave Inbox, so any 4+ digit run goes, years
+// and invoice numbers included. Letter-and-digit codes (AB12CD) are not covered.
+const DIGIT_RUN = /\p{Nd}(?:[ -]?\p{Nd}){3,}/gu;
 
 const SECTIONS_BEFORE_TODAY: ReportSection[] = [
   "money",
@@ -36,9 +41,8 @@ export type RenderInput = {
   previousRunMissed: boolean;
   selection: ReportSelection;
   selectionFailed: boolean;
-  /** Emails and threads the model never saw; the threads are also counted alone. */
-  uncheckedCount: number;
-  uncheckedThreadCount: number;
+  /** Emails and threads the model never saw. */
+  uncheckedIds: string[];
   calendarFailures: string[];
   candidates: Candidate[];
   replyItems: ReplyItem[];
@@ -65,6 +69,11 @@ export function renderMorningReport(input: RenderInput): string {
     );
   }
 
+  const total = input.candidates.length + input.replyItems.length;
+  if (total && input.uncheckedIds.length === total) {
+    header.push("AI sorting was unavailable, so this is a plain list.");
+  }
+
   const problems = problemLines(input);
   if (problems.length) blocks.push(["⚠️ Problems", ...problems]);
 
@@ -77,6 +86,10 @@ export function renderMorningReport(input: RenderInput): string {
 
   for (const section of SECTIONS_AFTER_TODAY)
     pushSection(blocks, section, linesBySection);
+
+  // Last, so the length cap cuts this list before anything above it.
+  const unsorted = uncheckedLines(input);
+  if (unsorted.length) blocks.push(["📋 Not sorted by AI today", ...unsorted]);
 
   const hasContent = blocks.length > (problems.length ? 1 : 0);
   if (!hasContent) {
@@ -212,21 +225,69 @@ function eventLines({ events, timeZone }: RenderInput) {
     .map((entry) => `• ${entry.line} [${entry.tags.join(", ")}]`);
 }
 
+// Mail text is untrusted and this reaches Telegram without the model's rewrite.
+function uncheckedLines({ candidates, replyItems, uncheckedIds }: RenderInput) {
+  const unchecked = new Set(uncheckedIds);
+  const threads = replyItems
+    .filter((item) => unchecked.has(item.id))
+    // "needs_reply" sorts after "awaiting"; they come first.
+    .sort((a, b) => b.kind.localeCompare(a.kind))
+    .map((item) =>
+      plainLine({
+        prefix: item.kind === "needs_reply" ? "Reply to: " : "Waiting on: ",
+        from: item.counterpart,
+        subject: item.subject,
+        accountEmail: item.accountEmail,
+      }),
+    );
+  const emails = candidates
+    .filter((candidate) => unchecked.has(candidate.id))
+    .sort((a, b) => b.date.getTime() - a.date.getTime())
+    .map(plainLine);
+  return [...threads, ...emails];
+}
+
+function plainLine({
+  prefix = "",
+  from,
+  subject,
+  accountEmail,
+  count = 1,
+}: {
+  prefix?: string;
+  from: string;
+  subject: string;
+  accountEmail: string;
+  count?: number;
+}) {
+  // A bare "<a@b.com>" reads as markup and would be stripped to nothing.
+  const sender =
+    stripLinksAndMarkup(from) || stripLinksAndMarkup(extractEmailAddress(from));
+  const repeats = count > 1 ? ` (x${count})` : "";
+  return `• ${prefix}${plainText(sender || "unknown sender", MAX_PLAIN_SENDER_CHARS)} — ${plainText(stripLinksAndMarkup(subject) || "(no subject)", MAX_PLAIN_SUBJECT_CHARS)}${repeats} [${accountTag(accountEmail)}]`;
+}
+
+// Masked before truncating, so a cut code cannot survive.
+function plainText(text: string, max: number) {
+  return truncate(text.replace(DIGIT_RUN, "••••"), max);
+}
+
 function footerLine({
   bulkCounts,
   staleReplyCount,
   candidates,
   selection,
-  uncheckedCount,
-  uncheckedThreadCount,
+  uncheckedIds,
 }: RenderInput) {
   const parts: string[] = [];
   const candidateIds = new Set(candidates.map((c) => c.id));
   const picked = new Set(
     selection.items.map((i) => i.id).filter((id) => candidateIds.has(id)),
   );
-  const uncheckedEmails = uncheckedCount - uncheckedThreadCount;
-  const otherReviewed = candidateIds.size - picked.size - uncheckedEmails;
+  const unchecked = new Set(uncheckedIds);
+  const otherReviewed = [...candidateIds].filter(
+    (id) => !picked.has(id) && !unchecked.has(id),
+  ).length;
   const bulk = Object.entries(bulkCounts)
     .sort(([, a], [, b]) => b - a)
     .map(([name, count]) => `${count} ${name}`);
@@ -235,9 +296,9 @@ function footerLine({
   if (staleReplyCount)
     parts.push(`${staleReplyCount} reply threads older than 30 days`);
   const lines: string[] = [];
-  if (uncheckedCount)
+  if (uncheckedIds.length)
     lines.push(
-      `${uncheckedCount} emails or threads could not be checked today; open your inbox for them.`,
+      `${uncheckedIds.length} emails or threads could not be checked today; open your inbox for them.`,
     );
   if (parts.length) lines.push(`Skipped: ${parts.join(" · ")}`);
   return lines.join("\n") || null;

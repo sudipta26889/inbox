@@ -221,12 +221,196 @@ describe("renderMorningReport", () => {
           cand("1.2", "me@gmail.com", "b@x.com", "Two"),
           cand("1.3", "me@gmail.com", "c@x.com", "Three"),
         ],
-        uncheckedCount: 5,
-        uncheckedThreadCount: 3,
+        replyItems: [reply("1.r1", "needs_reply", "L", "Q")],
+        uncheckedIds: ["1.1", "1.2", "1.r1"],
       }),
     );
     expect(text).toContain(
-      "5 emails or threads could not be checked today; open your inbox for them.\nSkipped: 1 other emails reviewed",
+      "3 emails or threads could not be checked today; open your inbox for them.\nSkipped: 1 other emails reviewed",
+    );
+  });
+
+  it("lists what the model never saw, last: their threads, mine, then newest mail", () => {
+    const older = {
+      ...cand("1.1", "me@gmail.com", "Old Bank <a@x.com>", "Older"),
+      date: new Date("2026-10-11T03:30:00Z"),
+    };
+    const newer = {
+      ...cand("1.2", "me@gmail.com", "<b@x.com>", "Newer"),
+      count: 3,
+    };
+    const text = renderMorningReport(
+      input({
+        candidates: [
+          older,
+          newer,
+          cand("1.3", "me@gmail.com", "c@x.com", "Picked"),
+        ],
+        replyItems: [
+          reply("1.r1", "awaiting", "Vendor", "My quote"),
+          reply("1.r2", "needs_reply", "Liviu", "Their question"),
+        ],
+        selection: {
+          items: [{ id: "1.3", section: "action", note: "Picked note" }],
+        },
+        uncheckedIds: ["1.1", "1.2", "1.r1", "1.r2"],
+      }),
+    );
+
+    expect(text).toContain(
+      [
+        "✅ To do",
+        "• Picked note [gmail]",
+        "",
+        "📋 Not sorted by AI today",
+        "• Reply to: Liviu — Their question [gmail]",
+        "• Waiting on: Vendor — My quote [gmail]",
+        "• b@x [.] com — Newer (x3) [gmail]",
+        "• Old Bank — Older [gmail]",
+      ].join("\n"),
+    );
+    expect(text).not.toContain("AI sorting was unavailable");
+  });
+
+  it("neutralises links and markup in sender and subject and limits their length", () => {
+    const text = renderMorningReport(
+      input({
+        candidates: [
+          cand(
+            "1.1",
+            "me@gmail.com",
+            "evil-bank.com <a@x.com>",
+            `<b>Pay</b> at https://evil.example/x now ${"z".repeat(300)}`,
+          ),
+        ],
+        uncheckedIds: ["1.1"],
+      }),
+    );
+
+    expect(text).not.toMatch(/https?:|evil-bank\.com|<|>/);
+    expect(text).toContain("• evil-bank [.] com — Pay at now zzz");
+    expect(text).not.toContain("z".repeat(101));
+  });
+
+  it.each([
+    ["123456 is your code", "•••• is your code"],
+    ["Code 123 456 expires", "Code •••• expires"],
+    ["PIN 12-34-56", "PIN ••••"],
+    ["G-123456 verification", "G-•••• verification"],
+    ["Code 123  456", "Code ••••"],
+    ["3 of 120 builds", "3 of 120 builds"],
+  ])("masks one-time codes in %s", (raw, masked) => {
+    const text = renderMorningReport(
+      input({
+        candidates: [cand("1.1", "me@gmail.com", `${raw} <a@x.com>`, raw)],
+        uncheckedIds: ["1.1"],
+      }),
+    );
+
+    expect(text).toContain(`• ${masked} — ${masked} [gmail]`);
+  });
+
+  it("masks a code before truncating, so no cut part of it survives", () => {
+    const text = renderMorningReport(
+      input({
+        candidates: [
+          cand("1.1", "me@gmail.com", "a@x.com", `${"z".repeat(97)}987654`),
+        ],
+        uncheckedIds: ["1.1"],
+      }),
+    );
+
+    expect(text).not.toContain("987");
+  });
+
+  it("leaves digits in AI-written notes alone", () => {
+    const text = renderMorningReport(
+      input({
+        candidates: [cand("1.1", "me@gmail.com", "a@x.com", "One")],
+        selection: {
+          items: [{ id: "1.1", section: "money", note: "Card 7005 due" }],
+        },
+      }),
+    );
+
+    expect(text).toContain("• Card 7005 due [gmail]");
+  });
+
+  it("says the list is plain, never that nothing needs you, when nothing was checked", () => {
+    const problems = [
+      {
+        problem: "calendar" as const,
+        emailAccountId: "a",
+        email: "me@gmail.com",
+      },
+    ];
+    for (const overrides of [{}, { problems }]) {
+      const text = renderMorningReport(
+        input({
+          ...overrides,
+          candidates: [cand("1.1", "me@gmail.com", "a@x.com", "One")],
+          uncheckedIds: ["1.1"],
+        }),
+      );
+
+      expect(text.split("\n")[1]).toBe(
+        "AI sorting was unavailable, so this is a plain list.",
+      );
+      expect(text).not.toMatch(/Nothing (else )?needs you/);
+      expect(text).not.toContain("other emails reviewed");
+    }
+  });
+
+  it("cuts a long plain list first, keeping earlier sections and the footer", () => {
+    const many = Array.from({ length: 200 }, (_, i) =>
+      cand(`1.${i + 1}`, "me@gmail.com", `s${i}@x.com`, `Subject ${i}`),
+    );
+    const text = renderMorningReport(
+      input({
+        candidates: many,
+        selection: {
+          items: [{ id: "1.1", section: "action", note: "Keep me" }],
+        },
+        problems: [
+          {
+            problem: "calendar",
+            emailAccountId: "a",
+            email: "me@gmail.com",
+          },
+        ],
+        events: [
+          {
+            accountEmail: "me@gmail.com",
+            event: {
+              id: "e",
+              title: "Standup",
+              startTime: now,
+              endTime: now,
+              attendees: [],
+            },
+          },
+        ],
+        uncheckedIds: many.slice(1).map((c) => c.id),
+      }),
+    );
+
+    expect(text.length).toBeLessThanOrEqual(MAX_REPORT_CHARS);
+    for (const kept of ["⚠️ Problems", "Standup", "Keep me", "📋 Not sorted"])
+      expect(text).toContain(kept);
+    expect(text).toMatch(
+      /…and \d+ more lines — open Inbox for the rest\.\n\n199 emails or threads could not be checked/,
+    );
+  });
+
+  it("is unchanged when nothing is unchecked", () => {
+    expect(
+      renderMorningReport(
+        input({
+          candidates: [cand("1.1", "me@gmail.com", "a@x.com", "One")],
+        }),
+      ),
+    ).toBe(
+      "☀️ Morning report — Tue 13 Oct\n\nNothing needs you today.\n\nSkipped: 1 other emails reviewed",
     );
   });
 
@@ -324,11 +508,27 @@ function input(overrides: Partial<RenderInput>): RenderInput {
     failures: [],
     truncatedAccounts: [],
     selectionFailed: false,
-    uncheckedCount: 0,
-    uncheckedThreadCount: 0,
+    uncheckedIds: [],
     calendarFailures: [],
     baseUrl: "https://inbox.example.com",
     ...overrides,
+  };
+}
+
+function reply(
+  id: string,
+  kind: "needs_reply" | "awaiting",
+  counterpart: string,
+  subject: string,
+) {
+  return {
+    id,
+    accountEmail: "me@gmail.com",
+    kind,
+    threadId: id,
+    counterpart,
+    subject,
+    sentAt: now,
   };
 }
 
