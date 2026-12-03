@@ -184,6 +184,8 @@ describe("aiSelectReportItems", () => {
     expect(instructions).toContain("You may ONLY reference IDs");
     expect(instructions).toContain("section is one of: money");
     expect(instructions).toContain("<security>");
+    // Room for the model's thinking as well as the answer.
+    expect(options.maxOutputTokens).toBe(16_384);
   });
 
   it("asks in sequential batches of 40, with the threads in the first only", async () => {

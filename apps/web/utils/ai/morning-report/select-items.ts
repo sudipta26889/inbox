@@ -17,6 +17,9 @@ const MAX_MEMORY_CHARS = 300;
 // ponytail: fixed line count, picked so one Flint call stays well under LiteLLM's
 // 300 s cut. Size by prompt tokens if long lines ever push a batch past it.
 const MAX_CANDIDATES_PER_CALL = 40;
+// ponytail: Flint's thinking on this prompt alone runs 5-8k tokens, which fills
+// the default Flint cap and leaves no answer. Raise again if "length" returns.
+const MAX_OUTPUT_TOKENS = 16_384;
 
 export const REPORT_SECTIONS = [
   "money",
@@ -144,6 +147,7 @@ ${threads.map((item) => formatReplyLine(item, timeZone)).join("\n") || "(none)"}
         instructions: system,
         prompt,
         schema: selectionSchema,
+        maxOutputTokens: MAX_OUTPUT_TOKENS,
       });
       items.push(...result.object.items);
       failedInARow = 0;
