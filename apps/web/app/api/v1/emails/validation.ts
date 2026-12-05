@@ -30,6 +30,14 @@ export const emailDetailQuerySchema = z.object({
   account: z.string().min(1, "account is required"),
 });
 
+export const attachmentPathParamsSchema = emailPathParamsSchema.extend({
+  attachmentId: z.string().min(1),
+});
+
+export const attachmentQuerySchema = z.object({
+  account: z.string().optional(),
+});
+
 export const emailAttachmentSchema = z.object({
   id: z.string(),
   filename: z.string(),

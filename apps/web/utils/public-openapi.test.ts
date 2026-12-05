@@ -38,6 +38,7 @@ describe("createPublicOpenApiDocument", () => {
         RULES_READ: expect.any(String),
         RULES_WRITE: expect.any(String),
         SENDERS_UNSUBSCRIBE: expect.any(String),
+        EMAILS_READ: expect.any(String),
       },
     });
     expect(docs.components?.securitySchemes).not.toHaveProperty("ApiKeyScopes");
@@ -65,6 +66,7 @@ describe("createPublicOpenApiDocument", () => {
       "listAccounts",
       "listEmails",
       "getEmail",
+      "getEmailAttachment",
     ]);
     expect(new Set(operationIds).size).toBe(operationIds.length);
 

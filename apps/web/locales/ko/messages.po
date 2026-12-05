@@ -10618,6 +10618,14 @@ msgid "Read Email"
 msgstr "이메일 읽기"
 
 #: app/(app)/[emailAccountId]/settings/api-key-messages.ts
+msgid "Read emails"
+msgstr "이메일 읽기"
+
+#: app/(app)/[emailAccountId]/settings/api-key-messages.ts
+msgid "Read emails and download attachments for this inbox."
+msgstr "이 받은편지함의 이메일을 읽고 첨부파일을 다운로드합니다."
+
+#: app/(app)/[emailAccountId]/settings/api-key-messages.ts
 msgid "Read inbox settings for this inbox."
 msgstr "이 받은편지함의 받은편지함 설정을 읽어요."
 

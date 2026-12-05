@@ -25,6 +25,8 @@ import {
 } from "@/app/api/v1/senders/unsubscribe/validation";
 import { accountsResponseSchema } from "@/app/api/v1/accounts/validation";
 import {
+  attachmentPathParamsSchema,
+  attachmentQuerySchema,
   emailDetailQuerySchema,
   emailDetailResponseSchema,
   emailPathParamsSchema,
@@ -387,11 +389,37 @@ function createRegistry() {
     },
   });
 
+  registry.registerPath({
+    method: "get",
+    path: "/emails/{messageId}/attachments/{attachmentId}",
+    operationId: "getEmailAttachment",
+    description:
+      "Download one attachment as raw bytes, up to 15 MB. Gmail only. Reads the inbox the API key is scoped to; the optional account parameter must name that same account.",
+    security: apiKeySecurity(["EMAILS_READ"]),
+    "x-required-scopes": ["EMAILS_READ"],
+    request: {
+      params: attachmentPathParamsSchema,
+      query: attachmentQuerySchema,
+    },
+    responses: {
+      200: {
+        description:
+          "The attachment bytes, typed as the attachment's MIME type",
+        content: {
+          "application/octet-stream": {
+            schema: z.string().openapi({ format: "binary" }),
+          },
+        },
+      },
+      ...errorResponses([400, 401, 403, 404, 413, 429, 500]),
+    },
+  });
+
   return registry;
 }
 
 function errorResponses(
-  statuses: Array<400 | 401 | 403 | 404 | 405 | 429 | 500>,
+  statuses: Array<400 | 401 | 403 | 404 | 405 | 413 | 429 | 500>,
 ): Record<
   number,
   {
@@ -409,6 +437,7 @@ function errorResponses(
     403: "API key lacks a required scope or is not account-scoped",
     404: "Resource or route not found",
     405: "HTTP method is not supported for this route",
+    413: "Attachment is over the size limit",
     429: "Rate limited by the API or email provider",
     500: "Unexpected server error",
   };
