@@ -1,44 +1,38 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import prisma from "@/utils/__mocks__/prisma";
-import { resolveUserAccount } from "@/app/api/v1/emails/resolve-account";
+import { describe, expect, it, vi } from "vitest";
+import { createTestLogger } from "@/__tests__/helpers";
+import { assertKeyAccount } from "@/app/api/v1/emails/resolve-account";
 
-vi.mock("@/utils/prisma");
+const key = {
+  apiKeyId: "key-1",
+  emailAccountId: "account-1",
+  email: "Owner@example.com",
+};
 
-describe("resolveUserAccount", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
+describe("assertKeyAccount", () => {
+  it.each([
+    undefined,
+    "account-1",
+    "owner@EXAMPLE.com",
+  ])("allows the key's own account given as %s", (requested) => {
+    expect(() =>
+      assertKeyAccount(requested, key, createTestLogger()),
+    ).not.toThrow();
   });
 
-  it("only finds accounts the user owns or has been shared", async () => {
-    prisma.emailAccount.findFirst.mockResolvedValue({
-      id: "acc-2",
-      account: { provider: "google" },
-    } as never);
+  it.each([
+    "account-2",
+    "ACCOUNT-1",
+    "other@example.com",
+  ])("refuses %s and logs only the key id", (requested) => {
+    const logger = createTestLogger();
+    const warn = vi.spyOn(logger, "warn");
 
-    const result = await resolveUserAccount({
-      userId: "user-1",
-      requestedAccountId: "acc-2",
-    });
-
-    expect(result).toEqual({ emailAccountId: "acc-2", provider: "google" });
-    expect(prisma.emailAccount.findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: {
-          id: "acc-2",
-          OR: [
-            { userId: "user-1" },
-            { shares: { some: { userId: "user-1" } } },
-          ],
-        },
-      }),
+    expect(() => assertKeyAccount(requested, key, logger)).toThrow(
+      "This API key cannot read that account",
     );
-  });
-
-  it("returns null for an account the user cannot access", async () => {
-    prisma.emailAccount.findFirst.mockResolvedValue(null);
-
-    await expect(
-      resolveUserAccount({ userId: "user-1", requestedAccountId: "other" }),
-    ).resolves.toBeNull();
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      "API key asked for another account",
+      { apiKeyId: "key-1" },
+    );
   });
 });

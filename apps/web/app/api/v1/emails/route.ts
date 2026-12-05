@@ -1,13 +1,12 @@
 import { NextResponse } from "next/server";
 import { withAccountApiKey } from "@/utils/api-middleware";
 import { createEmailProvider } from "@/utils/email/provider";
-import { SafeError } from "@/utils/error";
 import { emailsQuerySchema } from "@/app/api/v1/emails/validation";
-import { resolveUserAccount } from "@/app/api/v1/emails/resolve-account";
+import { assertKeyAccount } from "@/app/api/v1/emails/resolve-account";
 import type { ParsedMessage } from "@/utils/types";
 
 export const GET = withAccountApiKey("v1/emails", [], async (request) => {
-  const { userId } = request.apiAuth;
+  const { emailAccountId, provider } = request.apiAuth;
   const { searchParams } = new URL(request.url);
 
   const parsed = emailsQuerySchema.safeParse({
@@ -24,20 +23,11 @@ export const GET = withAccountApiKey("v1/emails", [], async (request) => {
   }
   const { account, query, limit, cursor } = parsed.data;
 
-  const resolved = await resolveUserAccount({
-    userId,
-    requestedAccountId: account,
-  });
-  if (!resolved) {
-    throw new SafeError(
-      "Requested account is not linked to this API key's user",
-      403,
-    );
-  }
+  assertKeyAccount(account, request.apiAuth, request.logger);
 
   const emailProvider = await createEmailProvider({
-    emailAccountId: resolved.emailAccountId,
-    provider: resolved.provider,
+    emailAccountId,
+    provider,
     logger: request.logger,
   });
 

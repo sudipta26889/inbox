@@ -340,7 +340,7 @@ function createRegistry() {
     path: "/accounts",
     operationId: "listAccounts",
     description:
-      "List every email account the API key's user owns or has been shared. The account the key was bound to is flagged with is_default=true.",
+      "Return the email account the API key is scoped to, as a one-item list with is_default=true.",
     security: apiKeySecurity([]),
     responses: {
       200: {
@@ -356,7 +356,7 @@ function createRegistry() {
     path: "/emails",
     operationId: "listEmails",
     description:
-      "List emails for any account the API key's user can access, filtered by a provider-native query (e.g. Gmail search syntax like 'label:ai-news'). The account parameter selects the account. Pagination via the opaque cursor.",
+      "List emails in the inbox the API key is scoped to, filtered by a provider-native query (e.g. Gmail search syntax like 'label:ai-news'). The optional account parameter must be this key's own account. Pagination via the opaque cursor.",
     security: apiKeySecurity([]),
     request: { query: emailsQuerySchema },
     responses: {
@@ -373,7 +373,7 @@ function createRegistry() {
     path: "/emails/{messageId}",
     operationId: "getEmail",
     description:
-      "Fetch a single email with body and attachment metadata. The account parameter selects which accessible account to read from.",
+      "Fetch a single email with body and attachment metadata from the inbox the API key is scoped to. The optional account parameter must be this key's own account.",
     security: apiKeySecurity([]),
     request: { params: emailPathParamsSchema, query: emailDetailQuerySchema },
     responses: {
