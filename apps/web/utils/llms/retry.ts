@@ -1,6 +1,6 @@
 import "server-only";
 
-import { RetryError } from "ai";
+import { NoObjectGeneratedError, RetryError } from "ai";
 import pRetry from "p-retry";
 import { createScopedLogger } from "@/utils/logger";
 import { sleep } from "@/utils/sleep";
@@ -116,6 +116,9 @@ export async function withNetworkRetry<T>(
     try {
       return await fn();
     } catch (error) {
+      // Checked first: truncated JSON reads like a network error ("Unterminated").
+      if (isCutOffByLength(error)) throw error;
+
       const isNetworkError = isTransientNetworkError(error);
       const isCustomRetryable = shouldRetry?.(error) ?? false;
       const isRetryable = isNetworkError || isCustomRetryable;
@@ -244,7 +247,8 @@ export async function withLLMRetry<T>(
     onFailedAttempt: async ({ error, attemptNumber }) => {
       const errorInfo = extractLLMErrorInfo(error);
 
-      if (!errorInfo.retryable) {
+      // The parse error quotes the model's text, which can look like a rate limit.
+      if (isCutOffByLength(error) || !errorInfo.retryable) {
         throw error;
       }
 
@@ -265,4 +269,13 @@ export async function withLLMRetry<T>(
       await sleep(totalDelayMs);
     },
   });
+}
+
+// Never ask the same thing again after the output cap cut the answer. With the
+// gateway cache these retries were instant replays, so nothing was really
+// retried; without it each one holds Flint for up to 15 min on the same prompt.
+function isCutOffByLength(error: unknown) {
+  return (
+    NoObjectGeneratedError.isInstance(error) && error.finishReason === "length"
+  );
 }

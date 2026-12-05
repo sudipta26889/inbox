@@ -1,4 +1,5 @@
 // utils/ai/morning-report/select-items.ts
+import { NoObjectGeneratedError } from "ai";
 import chunk from "lodash/chunk";
 import { z } from "zod";
 import type { AgentMemory } from "@/utils/ai/assistant/agent-context";
@@ -14,9 +15,12 @@ const MAX_NOTE_CHARS = 160;
 const MAX_FIELD_CHARS = 200;
 const MAX_MEMORIES = 30;
 const MAX_MEMORY_CHARS = 300;
-// ponytail: fixed line count, picked so one Flint call stays well under LiteLLM's
-// 300 s cut. Size by prompt tokens if long lines ever push a batch past it.
-const MAX_CANDIDATES_PER_CALL = 40;
+// ponytail: fixed line count, meant to keep one Flint call under the 900 s wait
+// and the 16,384-token output cap. Not measured: Flint's thinking has not shrunk
+// much with fewer lines before.
+const MAX_CANDIDATES_PER_CALL = 20;
+// An unreadable batch longer than this is asked again as two halves.
+const MIN_LINES_TO_SPLIT = 5;
 // ponytail: Flint's thinking on this prompt alone runs 5-8k tokens, which fills
 // the default Flint cap and leaves no answer. Raise again if "length" returns.
 const MAX_OUTPUT_TOKENS = 16_384;
@@ -123,13 +127,21 @@ ${
   const uncheckedIds: string[] = [];
   let failedInARow = 0;
 
-  // One at a time: the local model is a single shared machine.
-  for (const [index, batch] of batches.entries()) {
-    const threads = index === 0 ? replyItems : [];
+  const parts = batches.map((lines, index) => ({
+    batch: index + 1,
+    lines,
+    threads: index === 0 ? replyItems : [],
+    isHalf: false,
+  }));
+
+  // One at a time: the local model is a single shared machine. The loop also
+  // visits the halves that are spliced in behind a failed batch.
+  for (const [position, part] of parts.entries()) {
+    const { batch, lines, threads, isHalf } = part;
     const prompt = `${context}
 
 <emails>
-${batch.map((candidate) => formatCandidateLine(candidate, timeZone)).join("\n")}
+${lines.map((candidate) => formatCandidateLine(candidate, timeZone)).join("\n")}
 </emails>
 
 <threads>
@@ -150,18 +162,36 @@ ${threads.map((item) => formatReplyLine(item, timeZone)).join("\n") || "(none)"}
         failedInARow = 0;
         continue;
       } catch (error) {
-        failedInARow++;
+        const unreadable = NoObjectGeneratedError.isInstance(error);
         logger.warn("Morning report batch failed", {
-          batch: index + 1,
-          size: batch.length,
+          batch,
+          size: lines.length,
           // Name only: gateway and parse errors can echo mail text or model
           // output.
           error: error instanceof Error ? error.name : "unknown",
+          ...(unreadable && {
+            finishReason: error.finishReason,
+            outputTokens: error.usage?.outputTokens,
+          }),
         });
+
+        // Ask for less rather than the same thing again.
+        if (unreadable && !isHalf && lines.length > MIN_LINES_TO_SPLIT) {
+          const [first, second] = chunk(lines, Math.ceil(lines.length / 2));
+          parts.splice(
+            position + 1,
+            0,
+            { batch, lines: first, threads, isHalf: true },
+            { batch, lines: second, threads: [], isHalf: true },
+          );
+          continue;
+        }
+        // Only a final failure counts: a split batch gets its say in halves.
+        failedInARow++;
       }
     }
 
-    uncheckedIds.push(...[...batch, ...threads].map((item) => item.id));
+    uncheckedIds.push(...[...lines, ...threads].map((item) => item.id));
   }
 
   return { items, uncheckedIds };
