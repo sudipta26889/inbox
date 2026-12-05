@@ -521,6 +521,52 @@ describe("createGenerateObject repairText", () => {
     }
   });
 
+  // The real messages for truncated JSON, which also look like network errors.
+  it.each([
+    "JSON parsing failed: Unterminated string in JSON at position 33",
+    "JSON parsing failed: Unexpected end of JSON input",
+    "JSON parsing failed: the note says internal server error",
+  ])("does not ask again for an answer cut off by length: %s", async (cause) => {
+    mockNoObjectGeneratedErrorIsInstance.mockReturnValue(true);
+    mockGenerateObject.mockRejectedValue(
+      Object.assign(
+        new Error("No object generated", { cause: new Error(cause) }),
+        {
+          finishReason: "length",
+        },
+      ),
+    );
+    const generateObject = await createTestGenerateObject({});
+
+    await expect(
+      generateObject({
+        instructions: "Return JSON.",
+        prompt: "Return JSON.",
+        schema: {} as never,
+      } as never),
+    ).rejects.toThrow("No object generated");
+
+    expect(mockGenerateObject).toHaveBeenCalledOnce();
+  });
+
+  it("still retries a malformed answer that finished normally", async () => {
+    mockNoObjectGeneratedErrorIsInstance.mockReturnValue(true);
+    mockGenerateObject.mockRejectedValue(
+      Object.assign(new Error("No object generated"), { finishReason: "stop" }),
+    );
+    const generateObject = await createTestGenerateObject({});
+
+    await expect(
+      generateObject({
+        instructions: "Return JSON.",
+        prompt: "Return JSON.",
+        schema: {} as never,
+      } as never),
+    ).rejects.toThrow("No object generated");
+
+    expect(mockGenerateObject).toHaveBeenCalledTimes(3);
+  });
+
   it("propagates validation failure after exhausting configured models", async () => {
     const error = new Error("Invalid candidate ID");
     mockTypeValidationErrorIsInstance.mockImplementation(

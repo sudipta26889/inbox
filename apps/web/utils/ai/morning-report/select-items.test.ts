@@ -1,5 +1,6 @@
 // utils/ai/morning-report/select-items.test.ts
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { NoObjectGeneratedError } from "ai";
 import { createTestLogger, getEmailAccount } from "@/__tests__/helpers";
 import type { Candidate } from "@/utils/morning-report/candidates";
 import type { ReplyItem } from "@/utils/morning-report/reply-state";
@@ -14,6 +15,8 @@ vi.mock("ai", async (importOriginal) => ({
   generateObject: mockGenerateObject,
 }));
 vi.mock("@/utils/usage", () => ({ saveAiUsage: vi.fn() }));
+// The shared wrapper retries an unreadable answer; do not wait between tries.
+vi.mock("@/utils/sleep", () => ({ sleep: vi.fn() }));
 vi.mock("@/utils/llms/model-usage-guard", () => ({
   assertTrialAiUsageAllowed: vi.fn(),
   shouldForceNanoModel: vi.fn().mockResolvedValue({ shouldForce: false }),
@@ -188,7 +191,7 @@ describe("aiSelectReportItems", () => {
     expect(options.maxOutputTokens).toBe(16_384);
   });
 
-  it("asks in sequential batches of 40, with the threads in the first only", async () => {
+  it("asks in sequential batches of 20, with the threads in the first only", async () => {
     let inFlight = 0;
     let maxInFlight = 0;
     mockGenerateObject.mockImplementation(async () => {
@@ -214,7 +217,7 @@ describe("aiSelectReportItems", () => {
     const prompts = mockGenerateObject.mock.calls.map(([o]) =>
       String(o.prompt),
     );
-    expect(prompts.map(countEmailLines)).toEqual([40, 40, 15]);
+    expect(prompts.map(countEmailLines)).toEqual([20, 20, 20, 20, 15]);
     expect(maxInFlight).toBe(1);
     expect(prompts[0]).toContain("[1.r1]");
     for (const prompt of prompts.slice(1)) {
@@ -226,7 +229,7 @@ describe("aiSelectReportItems", () => {
         candidates,
         replyItems: [thread],
       }).items.map((item) => item.id),
-    ).toEqual(["1.1", "1.2", "1.3", "1.4"]);
+    ).toEqual(["1.1", "1.2", "1.3", "1.4", "1.5", "1.6"]);
   });
 
   it("makes one call when there are only reply threads", async () => {
@@ -242,20 +245,20 @@ describe("aiSelectReportItems", () => {
     mockGenerateObject
       .mockResolvedValueOnce(picked("1.1"))
       .mockRejectedValueOnce(new TypeError("Your OTP is 123456, Asha"))
-      .mockResolvedValueOnce(picked("1.81"));
+      .mockResolvedValueOnce(picked("1.41"));
     const logger = createTestLogger();
     const warn = vi.spyOn(logger, "warn");
 
     const result = await selectFrom({
-      candidates: makeCandidates(95),
+      candidates: makeCandidates(55),
       logger,
     });
 
-    expect(result.items.map((item) => item.id)).toEqual(["1.1", "1.81"]);
-    expect(result.uncheckedIds).toEqual(ids(41, 80));
+    expect(result.items.map((item) => item.id)).toEqual(["1.1", "1.41"]);
+    expect(result.uncheckedIds).toEqual(ids(21, 40));
     expect(warn).toHaveBeenCalledExactlyOnceWith(
       "Morning report batch failed",
-      { batch: 2, size: 40, error: "TypeError" },
+      { batch: 2, size: 20, error: "TypeError" },
     );
     expect(JSON.stringify(warn.mock.calls)).not.toMatch(/OTP|123456|Asha/);
   });
@@ -263,14 +266,14 @@ describe("aiSelectReportItems", () => {
   it("lists the threads of a failed first batch as unchecked", async () => {
     mockGenerateObject
       .mockRejectedValueOnce(new Error("first"))
-      .mockResolvedValueOnce(picked("1.41"));
+      .mockResolvedValueOnce(picked("1.21"));
 
     const result = await selectFrom({
-      candidates: makeCandidates(41),
+      candidates: makeCandidates(21),
       replyItems: [thread],
     });
 
-    expect(result.uncheckedIds).toEqual([...ids(1, 40), "1.r1"]);
+    expect(result.uncheckedIds).toEqual([...ids(1, 20), "1.r1"]);
   });
 
   it("stops asking after two failures in a row and leaves the rest unchecked", async () => {
@@ -293,22 +296,129 @@ describe("aiSelectReportItems", () => {
       .mockResolvedValueOnce(picked("1.1"))
       .mockRejectedValue(new Error("down"));
 
-    const result = await selectFrom({ candidates: makeCandidates(135) });
+    const result = await selectFrom({ candidates: makeCandidates(75) });
 
     expect(mockGenerateObject).toHaveBeenCalledTimes(3);
     expect(result.items.map((item) => item.id)).toEqual(["1.1"]);
-    expect(result.uncheckedIds).toEqual(ids(41, 135));
+    expect(result.uncheckedIds).toEqual(ids(21, 75));
   });
 
   it("carries on when failures are not in a row", async () => {
     mockGenerateObject
       .mockRejectedValueOnce(new Error("first"))
-      .mockResolvedValueOnce(picked("1.41"))
+      .mockResolvedValueOnce(picked("1.21"))
       .mockRejectedValueOnce(new Error("third"));
 
-    const result = await selectFrom({ candidates: makeCandidates(95) });
+    const result = await selectFrom({ candidates: makeCandidates(55) });
 
-    expect(result.uncheckedIds).toEqual([...ids(1, 40), ...ids(81, 95)]);
+    expect(result.uncheckedIds).toEqual([...ids(1, 20), ...ids(41, 55)]);
+  });
+
+  it("asks an unreadable batch again as two halves, threads with the first", async () => {
+    failUnreadable((asked) => asked === "1-20");
+
+    const result = await selectFrom({
+      candidates: makeCandidates(20),
+      replyItems: [thread],
+    });
+
+    expect(askedRanges()).toEqual(["1-20", "1-10", "11-20"]);
+    expect(result.items.map((item) => item.id)).toEqual(["1.1", "1.11"]);
+    expect(result.uncheckedIds).toEqual([]);
+    const prompts = distinctPrompts();
+    expect(prompts[1]).toContain("[1.r1]");
+    expect(prompts[2]).not.toContain("[1.r1]");
+  });
+
+  it("leaves only a failed half unchecked and does not split it again", async () => {
+    failUnreadable((asked) => asked === "1-20" || asked === "11-20");
+
+    const result = await selectFrom({ candidates: makeCandidates(20) });
+
+    expect(askedRanges()).toEqual(["1-20", "1-10", "11-20"]);
+    expect(result.items.map((item) => item.id)).toEqual(["1.1"]);
+    expect(result.uncheckedIds).toEqual(ids(11, 20));
+  });
+
+  it("still asks the second half when the first fails, and carries on", async () => {
+    failUnreadable((asked) => asked === "1-20" || asked === "1-10");
+
+    const result = await selectFrom({
+      candidates: makeCandidates(40),
+      replyItems: [thread],
+    });
+
+    expect(askedRanges()).toEqual(["1-20", "1-10", "11-20", "21-40"]);
+    expect(result.items.map((item) => item.id)).toEqual(["1.11", "1.21"]);
+    expect(result.uncheckedIds).toEqual([...ids(1, 10), "1.r1"]);
+  });
+
+  it("stops when both halves fail", async () => {
+    failUnreadable(() => true);
+
+    const result = await selectFrom({
+      candidates: makeCandidates(40),
+      replyItems: [thread],
+    });
+
+    expect(askedRanges()).toEqual(["1-20", "1-10", "11-20"]);
+    expect([...result.uncheckedIds].sort()).toEqual(
+      [...ids(1, 40), "1.r1"].sort(),
+    );
+  });
+
+  it("splits a batch that comes right after a failed half", async () => {
+    failUnreadable((asked) => ["1-20", "11-20", "21-40"].includes(asked));
+
+    const result = await selectFrom({ candidates: makeCandidates(40) });
+
+    expect(askedRanges()).toEqual([
+      "1-20",
+      "1-10",
+      "11-20",
+      "21-40",
+      "21-30",
+      "31-40",
+    ]);
+    expect(result.uncheckedIds).toEqual(ids(11, 20));
+  });
+
+  it("does not split a batch of 5 or fewer lines", async () => {
+    failUnreadable(() => true);
+
+    const result = await selectFrom({ candidates: makeCandidates(5) });
+
+    expect(askedRanges()).toEqual(["1-5"]);
+    expect(result.uncheckedIds).toEqual(ids(1, 5));
+  });
+
+  it("does not split on other errors", async () => {
+    mockGenerateObject.mockRejectedValueOnce(new Error("timeout"));
+
+    const result = await selectFrom({ candidates: makeCandidates(20) });
+
+    expect(mockGenerateObject).toHaveBeenCalledOnce();
+    expect(result.uncheckedIds).toEqual(ids(1, 20));
+  });
+
+  it("logs why an answer was unreadable, never what it said", async () => {
+    failUnreadable(() => true);
+    const logger = createTestLogger();
+    const warn = vi.spyOn(logger, "warn");
+
+    await selectFrom({ candidates: makeCandidates(5), logger });
+
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      "Morning report batch failed",
+      {
+        batch: 1,
+        size: 5,
+        error: "AI_NoObjectGeneratedError",
+        finishReason: "length",
+        outputTokens: 16_384,
+      },
+    );
+    expect(JSON.stringify(warn.mock.calls)).not.toContain("123456");
   });
 
   it("resolves when the only batch fails", async () => {
@@ -379,4 +489,36 @@ function picked(id: string) {
 
 function ids(from: number, to: number) {
   return Array.from({ length: to - from + 1 }, (_, i) => `1.${from + i}`);
+}
+
+// Fails the prompts whose email range matches; picks the first email otherwise.
+function failUnreadable(shouldFail: (range: string) => boolean) {
+  mockGenerateObject.mockImplementation(async ({ prompt }) => {
+    const range = emailRange(String(prompt));
+    if (shouldFail(range)) {
+      throw new NoObjectGeneratedError({
+        message: "could not parse: OTP 123456",
+        text: "OTP 123456",
+        response: {} as never,
+        usage: { outputTokens: 16_384 } as never,
+        finishReason: "length",
+      });
+    }
+    return picked(`1.${range.split("-")[0]}`);
+  });
+}
+
+function distinctPrompts() {
+  return [
+    ...new Set(mockGenerateObject.mock.calls.map(([o]) => String(o.prompt))),
+  ];
+}
+
+function askedRanges() {
+  return distinctPrompts().map(emailRange);
+}
+
+function emailRange(prompt: string) {
+  const numbers = [...prompt.matchAll(/^\[1\.(\d+)\]/gm)].map((m) => m[1]);
+  return `${numbers[0]}-${numbers.at(-1)}`;
 }

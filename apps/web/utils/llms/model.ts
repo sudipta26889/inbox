@@ -393,6 +393,12 @@ function selectModel(
         supportsStructuredOutputs: true,
         apiKey: resolveApiKey(aiApiKey, undefined),
         fetch: liteLlmFetch,
+        // The gateway caches every model, so a retry would get the same bad
+        // answer back.
+        transformRequestBody: (body) => ({
+          ...body,
+          cache: { "no-cache": true },
+        }),
       });
       return {
         provider: Provider.LITELLM,

@@ -52,6 +52,40 @@ describe("LiteLLM provider", () => {
       supportsStructuredOutputs: true,
       apiKey: "deployment-key",
       fetch: expect.any(Function),
+      transformRequestBody: expect.any(Function),
+    });
+  });
+
+  // The gateway cache is on for every model, so a retry would otherwise get the
+  // same unreadable answer back.
+  it("tells the gateway not to answer from its cache, keeping reasoning effort", async () => {
+    vi.mocked(undiciFetch).mockResolvedValue(
+      Response.json({
+        choices: [{ message: { content: "ok" }, finish_reason: "stop" }],
+      }) as never,
+    );
+    getModel({
+      aiProvider: "litellm",
+      aiModel: "deepseek-v4-flash",
+      aiApiKey: "user-virtual-key",
+    });
+    const actual = await vi.importActual<
+      typeof import("@ai-sdk/openai-compatible")
+    >("@ai-sdk/openai-compatible");
+    const options = vi.mocked(createOpenAICompatible).mock.calls[0][0];
+
+    await actual
+      .createOpenAICompatible(options)("deepseek-v4-flash")
+      .doGenerate({
+        prompt: [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+        providerOptions: { openaiCompatible: { reasoningEffort: "medium" } },
+      });
+
+    const body = vi.mocked(undiciFetch).mock.calls[0][1]?.body;
+    expect(JSON.parse(String(body))).toMatchObject({
+      model: "deepseek-v4-flash",
+      reasoning_effort: "medium",
+      cache: { "no-cache": true },
     });
   });
 
