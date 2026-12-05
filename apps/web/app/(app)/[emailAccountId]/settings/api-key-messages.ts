@@ -39,6 +39,10 @@ export const API_KEY_SCOPE_MESSAGES: Record<
     label: msg`Unsubscribe senders`,
     description: msg`Unsubscribe from senders for this inbox.`,
   },
+  EMAILS_READ: {
+    label: msg`Read emails`,
+    description: msg`Read emails and download attachments for this inbox.`,
+  },
 };
 
 export const API_KEY_EXPIRY_MESSAGES: Record<

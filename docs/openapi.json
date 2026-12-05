@@ -22,12 +22,13 @@
         "type": "apiKey",
         "in": "header",
         "name": "API-Key",
-        "description": "Account-scoped API key created in Settings.\nOperations declare the scopes they require.\nAvailable scopes:\n- RULES_READ: List and inspect automation rules for this inbox.\n- RULES_WRITE: Create, update, and delete automation rules for this inbox.\n- STATS_READ: Read aggregated inbox statistics for this inbox.\n- SENDERS_UNSUBSCRIBE: Unsubscribe from senders for this inbox.",
+        "description": "Account-scoped API key created in Settings.\nOperations declare the scopes they require.\nAvailable scopes:\n- RULES_READ: List and inspect automation rules for this inbox.\n- RULES_WRITE: Create, update, and delete automation rules for this inbox.\n- STATS_READ: Read aggregated inbox statistics for this inbox.\n- SENDERS_UNSUBSCRIBE: Unsubscribe from senders for this inbox.\n- EMAILS_READ: Read emails and download attachments for this inbox.",
         "x-scopes": {
           "RULES_READ": "List and inspect automation rules for this inbox.",
           "RULES_WRITE": "Create, update, and delete automation rules for this inbox.",
           "STATS_READ": "Read aggregated inbox statistics for this inbox.",
-          "SENDERS_UNSUBSCRIBE": "Unsubscribe from senders for this inbox."
+          "SENDERS_UNSUBSCRIBE": "Unsubscribe from senders for this inbox.",
+          "EMAILS_READ": "Read emails and download attachments for this inbox."
         }
       }
     },
@@ -2822,6 +2823,133 @@
           },
           "404": {
             "description": "Resource or route not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited by the API or email provider",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/emails/{messageId}/attachments/{attachmentId}": {
+      "get": {
+        "operationId": "getEmailAttachment",
+        "description": "Download one attachment as raw bytes, up to 15 MB. Gmail only. Reads the inbox the API key is scoped to; the optional account parameter must name that same account.",
+        "security": [
+          {
+            "ApiKeyAuth": [
+              "EMAILS_READ"
+            ]
+          }
+        ],
+        "x-required-scopes": [
+          "EMAILS_READ"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "messageId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "attachmentId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "account",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The attachment bytes, typed as the attachment's MIME type",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query, path, or request body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "API key lacks a required scope or is not account-scoped",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource or route not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicApiError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Attachment is over the size limit",
             "content": {
               "application/json": {
                 "schema": {

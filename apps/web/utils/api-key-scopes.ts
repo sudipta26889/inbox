@@ -8,6 +8,7 @@ export const API_KEY_SCOPES = [
   "SETTINGS_WRITE",
   "ASSISTANT_CHAT",
   "SENDERS_UNSUBSCRIBE",
+  "EMAILS_READ",
 ] as const;
 
 export const apiKeyScopeSchema = z.enum(API_KEY_SCOPES);
@@ -48,6 +49,10 @@ const API_KEY_SCOPE_METADATA: Record<
     label: "Unsubscribe senders",
     description: "Unsubscribe from senders for this inbox.",
   },
+  EMAILS_READ: {
+    label: "Read emails",
+    description: "Read emails and download attachments for this inbox.",
+  },
 };
 
 export const API_KEY_SCOPE_OPTIONS: Array<{
@@ -71,10 +76,15 @@ export const API_KEY_SCOPE_OPTIONS: Array<{
     value: "SENDERS_UNSUBSCRIBE",
     ...API_KEY_SCOPE_METADATA.SENDERS_UNSUBSCRIBE,
   },
+  {
+    value: "EMAILS_READ",
+    ...API_KEY_SCOPE_METADATA.EMAILS_READ,
+  },
 ];
 
 // SENDERS_UNSUBSCRIBE is selectable but not preselected: unsubscribing sends
-// requests to third parties on the user's behalf and cannot be undone.
+// requests to third parties on the user's behalf and cannot be undone. Nor is
+// EMAILS_READ: it opens mail content to whoever holds the key.
 export const DEFAULT_API_KEY_SCOPES: ApiKeyScopeValue[] = [
   "RULES_READ",
   "RULES_WRITE",
