@@ -4,7 +4,7 @@ import chunk from "lodash/chunk";
 import { z } from "zod";
 import type { AgentMemory } from "@/utils/ai/assistant/agent-context";
 import { formatInUserTimezone } from "@/utils/date";
-import { createGenerateObject } from "@/utils/llms";
+import { createGenerateObject, isTimeoutOrAbort } from "@/utils/llms";
 import { getModel } from "@/utils/llms/model";
 import type { EmailAccountWithAI } from "@/utils/llms/types";
 import type { Logger } from "@/utils/logger";
@@ -175,8 +175,13 @@ ${threads.map((item) => formatReplyLine(item, timeZone)).join("\n") || "(none)"}
           }),
         });
 
-        // Ask for less rather than the same thing again.
-        if (unreadable && !isHalf && lines.length > MIN_LINES_TO_SPLIT) {
+        // Ask for less rather than the same thing again: the answer was cut off
+        // or never came back inside the wait.
+        if (
+          (unreadable || isTimeoutOrAbort(error)) &&
+          !isHalf &&
+          lines.length > MIN_LINES_TO_SPLIT
+        ) {
           const [first, second] = chunk(lines, Math.ceil(lines.length / 2));
           parts.splice(
             position + 1,

@@ -1553,10 +1553,19 @@ function isGatewayOrLocalServerFailure(error: unknown): boolean {
   );
 }
 
-function isTimeoutOrAbort(error: unknown): boolean {
+// undici's own timeouts (the gateway wait in llms/model.ts) sit under the SDK's
+// APICallError, directly or beneath a TypeError("terminated").
+const TIMEOUT_ERROR_NAMES = new Set([
+  "AbortError",
+  "TimeoutError",
+  "HeadersTimeoutError",
+  "BodyTimeoutError",
+]);
+
+export function isTimeoutOrAbort(error: unknown): boolean {
   let current: unknown = RetryError.isInstance(error) ? error.lastError : error;
   for (let depth = 0; depth < 4 && current instanceof Error; depth++) {
-    if (current.name === "AbortError" || current.name === "TimeoutError") {
+    if (TIMEOUT_ERROR_NAMES.has(current.name)) {
       return true;
     }
     current = current.cause;

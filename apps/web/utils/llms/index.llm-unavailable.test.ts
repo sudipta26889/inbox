@@ -5,7 +5,7 @@ import {
   TypeValidationError,
 } from "ai";
 import { describe, expect, it, vi } from "vitest";
-import { isLlmUnavailableError } from "./index";
+import { isLlmUnavailableError, isTimeoutOrAbort } from "./index";
 import { FlintBusyError } from "./flint-stream";
 
 vi.mock("@/env", () => ({
@@ -174,5 +174,60 @@ describe("isLlmUnavailableError", () => {
 
   it("is false for an ordinary error", () => {
     expect(isLlmUnavailableError(new Error("Message not found"))).toBe(false);
+  });
+});
+
+// What the AI SDK throws when undici gives up on the gateway (measured against
+// a real undici Agent with short timeouts and the real provider).
+describe("isTimeoutOrAbort", () => {
+  const named = (name: string, code: string, message: string) =>
+    Object.assign(new Error(message), { name, code });
+
+  it("matches undici's headers timeout wrapped by the SDK", () => {
+    const error = new APICallError({
+      message: "Cannot connect to API: Headers Timeout Error",
+      url: "http://litellm.test/v1/chat/completions",
+      requestBodyValues: {},
+      isRetryable: true,
+      cause: named(
+        "HeadersTimeoutError",
+        "UND_ERR_HEADERS_TIMEOUT",
+        "Headers Timeout Error",
+      ),
+    });
+
+    expect(isTimeoutOrAbort(error)).toBe(true);
+    expect(isLlmUnavailableError(error)).toBe(true);
+  });
+
+  it("matches undici's body timeout wrapped by the SDK", () => {
+    const terminated = new TypeError("terminated", {
+      cause: named(
+        "BodyTimeoutError",
+        "UND_ERR_BODY_TIMEOUT",
+        "Body Timeout Error",
+      ),
+    });
+    const error = new APICallError({
+      message: "Failed to process successful response",
+      url: "http://litellm.test/v1/chat/completions",
+      requestBodyValues: {},
+      cause: terminated,
+    });
+
+    expect(isTimeoutOrAbort(error)).toBe(true);
+  });
+
+  it("does not match an ordinary API error", () => {
+    expect(
+      isTimeoutOrAbort(
+        new APICallError({
+          message: "bad request",
+          url: "http://litellm.test/v1/chat/completions",
+          requestBodyValues: {},
+          statusCode: 400,
+        }),
+      ),
+    ).toBe(false);
   });
 });
