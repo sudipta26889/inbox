@@ -10618,6 +10618,14 @@ msgid "Read Email"
 msgstr "读取邮件"
 
 #: app/(app)/[emailAccountId]/settings/api-key-messages.ts
+msgid "Read emails"
+msgstr "读取邮件"
+
+#: app/(app)/[emailAccountId]/settings/api-key-messages.ts
+msgid "Read emails and download attachments for this inbox."
+msgstr "读取此收件箱的邮件并下载附件。"
+
+#: app/(app)/[emailAccountId]/settings/api-key-messages.ts
 msgid "Read inbox settings for this inbox."
 msgstr "读取此收件箱的设置。"
 

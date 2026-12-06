@@ -10618,6 +10618,14 @@ msgid "Read Email"
 msgstr "Correo leído"
 
 #: app/(app)/[emailAccountId]/settings/api-key-messages.ts
+msgid "Read emails"
+msgstr "Leer correos"
+
+#: app/(app)/[emailAccountId]/settings/api-key-messages.ts
+msgid "Read emails and download attachments for this inbox."
+msgstr "Leer correos y descargar archivos adjuntos de esta bandeja de entrada."
+
+#: app/(app)/[emailAccountId]/settings/api-key-messages.ts
 msgid "Read inbox settings for this inbox."
 msgstr "Lee la configuración de esta bandeja de entrada."
 
