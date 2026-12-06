@@ -76,22 +76,67 @@ describe("GET /api/v1/emails/{messageId}/attachments/{attachmentId}", () => {
     expect(response.headers.get("x-evil")).toBeNull();
   });
 
-  it.each([
-    "owner@example.com",
-    "OWNER@Example.com",
-    "account-1",
-  ])("accepts the key's own account given as %s", async (account) => {
-    expect((await call({ account })).status).toBe(200);
+  it("reads the key's own mailbox when no account is given", async () => {
+    expect((await call()).status).toBe(200);
+
+    expect(prisma.emailAccount.findFirst).not.toHaveBeenCalled();
+    expect(getGmailClientForEmail).toHaveBeenCalledWith(
+      expect.objectContaining({ emailAccountId: "account-1" }),
+    );
+  });
+
+  it("reads another mailbox the key's user can reach, owned or shared", async () => {
+    prisma.emailAccount.findFirst.mockResolvedValue({
+      id: "account-2",
+      account: { provider: "google" },
+    } as never);
+
+    const response = await call({ account: "account-2" });
+
+    expect(response.status).toBe(200);
+    expect(Buffer.from(await response.arrayBuffer())).toEqual(bytes);
+    expect(prisma.emailAccount.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          id: "account-2",
+          OR: [
+            { userId: "user-1" },
+            { shares: { some: { userId: "user-1" } } },
+          ],
+        },
+      }),
+    );
+    expect(getGmailClientForEmail).toHaveBeenCalledWith(
+      expect.objectContaining({ emailAccountId: "account-2" }),
+    );
   });
 
   it.each([
-    "other@example.com",
-    "account-2",
+    "account-3",
     "",
-  ])("refuses another account (%s) without touching any mailbox", async (account) => {
+  ])("refuses a mailbox the user cannot reach (%s) without opening any", async (account) => {
+    prisma.emailAccount.findFirst.mockResolvedValue(null);
+
     const response = await call({ account });
 
     expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toMatchObject({
+      error: {
+        message: "Requested account is not linked to this API key's user",
+      },
+    });
+    expect(getGmailClientForEmail).not.toHaveBeenCalled();
+  });
+
+  it("checks that the requested mailbox is Gmail, not the key's own", async () => {
+    prisma.emailAccount.findFirst.mockResolvedValue({
+      id: "account-2",
+      account: { provider: "microsoft" },
+    } as never);
+
+    const response = await call({ account: "account-2" });
+
+    expect(response.status).toBe(400);
     expect(getGmailClientForEmail).not.toHaveBeenCalled();
   });
 
