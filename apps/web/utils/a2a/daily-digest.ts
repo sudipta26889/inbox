@@ -92,6 +92,20 @@ export async function pushDailyDigestToRemoteAgents({
 
   const failed = results.filter((r) => r.status === "rejected").length;
 
+  // Name and a short message only: nothing here may carry the digest text.
+  results.forEach((result, index) => {
+    if (result.status !== "rejected") return;
+    const reason = result.reason;
+    logger.warn("Remote agent digest push failed", {
+      agentUrl: agentUrls[index],
+      error: reason instanceof Error ? reason.name : "unknown",
+      message: (reason instanceof Error
+        ? reason.message
+        : String(reason)
+      ).slice(0, 200),
+    });
+  });
+
   logger.info("Pushed daily digest to remote agents", {
     agents: agentUrls.length,
     pushed: agentUrls.length - failed,

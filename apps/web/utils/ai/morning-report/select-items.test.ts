@@ -1,6 +1,6 @@
 // utils/ai/morning-report/select-items.test.ts
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { NoObjectGeneratedError } from "ai";
+import { APICallError, NoObjectGeneratedError } from "ai";
 import { createTestLogger, getEmailAccount } from "@/__tests__/helpers";
 import type { Candidate } from "@/utils/morning-report/candidates";
 import type { ReplyItem } from "@/utils/morning-report/reply-state";
@@ -383,6 +383,26 @@ describe("aiSelectReportItems", () => {
     expect(result.uncheckedIds).toEqual(ids(11, 20));
   });
 
+  it("asks a batch that ran into the HTTP timeout again as two halves", async () => {
+    failTimedOut((asked) => asked === "1-20");
+
+    const result = await selectFrom({ candidates: makeCandidates(20) });
+
+    expect(askedRanges()).toEqual(["1-20", "1-10", "11-20"]);
+    expect(result.items.map((item) => item.id)).toEqual(["1.1", "1.11"]);
+    expect(result.uncheckedIds).toEqual([]);
+  });
+
+  it("does not split a half that times out, and counts it as a failure", async () => {
+    failTimedOut((asked) => asked === "1-20" || asked === "1-10");
+
+    const result = await selectFrom({ candidates: makeCandidates(40) });
+
+    expect(askedRanges()).toEqual(["1-20", "1-10", "11-20", "21-40"]);
+    expect(result.items.map((item) => item.id)).toEqual(["1.11", "1.21"]);
+    expect(result.uncheckedIds).toEqual(ids(1, 10));
+  });
+
   it("does not split a batch of 5 or fewer lines", async () => {
     failUnreadable(() => true);
 
@@ -502,6 +522,26 @@ function failUnreadable(shouldFail: (range: string) => boolean) {
         response: {} as never,
         usage: { outputTokens: 16_384 } as never,
         finishReason: "length",
+      });
+    }
+    return picked(`1.${range.split("-")[0]}`);
+  });
+}
+
+// The error the SDK throws when undici's headers timeout fires.
+function failTimedOut(shouldFail: (range: string) => boolean) {
+  mockGenerateObject.mockImplementation(async ({ prompt }) => {
+    const range = emailRange(String(prompt));
+    if (shouldFail(range)) {
+      throw new APICallError({
+        message: "Cannot connect to API: Headers Timeout Error",
+        url: "http://litellm.test/v1/chat/completions",
+        requestBodyValues: {},
+        isRetryable: true,
+        cause: Object.assign(new Error("Headers Timeout Error"), {
+          name: "HeadersTimeoutError",
+          code: "UND_ERR_HEADERS_TIMEOUT",
+        }),
       });
     }
     return picked(`1.${range.split("-")[0]}`);
