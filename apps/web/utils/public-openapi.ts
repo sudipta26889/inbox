@@ -394,7 +394,7 @@ function createRegistry() {
     path: "/emails/{messageId}/attachments/{attachmentId}",
     operationId: "getEmailAttachment",
     description:
-      "Download one attachment as raw bytes, up to 15 MB. Gmail only. Reads the inbox the API key is scoped to; the optional account parameter must name that same account.",
+      "Download one attachment as raw bytes, up to 15 MB. Gmail only. The optional account parameter (an email account id from listAccounts) selects any inbox the API key's user owns or has been shared; without it, the inbox the key was created for.",
     security: apiKeySecurity(["EMAILS_READ"]),
     "x-required-scopes": ["EMAILS_READ"],
     request: {

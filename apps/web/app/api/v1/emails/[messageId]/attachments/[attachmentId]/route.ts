@@ -2,12 +2,14 @@ import { NextResponse } from "next/server";
 import { withAccountApiKey } from "@/utils/api-middleware";
 import { getGmailClientForEmail } from "@/utils/email-account-client";
 import { isGoogleProvider } from "@/utils/email/provider-types";
+import { SafeError } from "@/utils/error";
 import {
   assertAttachmentSize,
   AttachmentTooLargeError,
   downloadGmailAttachment,
   findGmailAttachmentMetadata,
 } from "@/utils/mcp-server/tools/gmail-attachments";
+import { resolveUserAccount } from "@/app/api/v1/emails/resolve-account";
 import {
   attachmentPathParamsSchema,
   attachmentQuerySchema,
@@ -17,7 +19,7 @@ export const GET = withAccountApiKey(
   "v1/emails/attachment",
   ["EMAILS_READ"],
   async (request, { params }) => {
-    const { emailAccountId, email, provider } = request.apiAuth;
+    const { userId, emailAccountId, provider } = request.apiAuth;
     const { messageId, attachmentId } = attachmentPathParamsSchema.parse(
       await params,
     );
@@ -25,20 +27,27 @@ export const GET = withAccountApiKey(
       account: new URL(request.url).searchParams.get("account") ?? undefined,
     });
 
-    // The key reads its own mailbox only, even if its user can see others.
-    if (
-      account !== undefined &&
-      account !== emailAccountId &&
-      account.toLowerCase() !== email.toLowerCase()
-    ) {
-      return errorResponse("This API key cannot read that account", 403);
+    // Like the other email routes: any mailbox the key's user can reach, and
+    // the key's own when none is named.
+    const mailbox =
+      account === undefined
+        ? { emailAccountId, provider }
+        : await resolveUserAccount({
+            userId,
+            requestedAccountId: account,
+          });
+    if (!mailbox) {
+      throw new SafeError(
+        "Requested account is not linked to this API key's user",
+        403,
+      );
     }
-    if (!isGoogleProvider(provider)) {
+    if (!isGoogleProvider(mailbox.provider)) {
       return errorResponse("Attachments are supported for Gmail only", 400);
     }
 
     const gmail = await getGmailClientForEmail({
-      emailAccountId,
+      emailAccountId: mailbox.emailAccountId,
       logger: request.logger,
     });
 
