@@ -8,7 +8,6 @@ import {
   downloadGmailAttachment,
   findGmailAttachmentMetadata,
 } from "@/utils/mcp-server/tools/gmail-attachments";
-import { assertKeyAccount } from "@/app/api/v1/emails/resolve-account";
 import {
   attachmentPathParamsSchema,
   attachmentQuerySchema,
@@ -18,7 +17,7 @@ export const GET = withAccountApiKey(
   "v1/emails/attachment",
   ["EMAILS_READ"],
   async (request, { params }) => {
-    const { emailAccountId, provider } = request.apiAuth;
+    const { emailAccountId, email, provider } = request.apiAuth;
     const { messageId, attachmentId } = attachmentPathParamsSchema.parse(
       await params,
     );
@@ -26,7 +25,14 @@ export const GET = withAccountApiKey(
       account: new URL(request.url).searchParams.get("account") ?? undefined,
     });
 
-    assertKeyAccount(account, request.apiAuth, request.logger);
+    // The key reads its own mailbox only, even if its user can see others.
+    if (
+      account !== undefined &&
+      account !== emailAccountId &&
+      account.toLowerCase() !== email.toLowerCase()
+    ) {
+      return errorResponse("This API key cannot read that account", 403);
+    }
     if (!isGoogleProvider(provider)) {
       return errorResponse("Attachments are supported for Gmail only", 400);
     }
