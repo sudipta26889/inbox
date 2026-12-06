@@ -10618,6 +10618,14 @@ msgid "Read Email"
 msgstr "メールを読む"
 
 #: app/(app)/[emailAccountId]/settings/api-key-messages.ts
+msgid "Read emails"
+msgstr "メールを読み取る"
+
+#: app/(app)/[emailAccountId]/settings/api-key-messages.ts
+msgid "Read emails and download attachments for this inbox."
+msgstr "この受信トレイのメールを読み取り、添付ファイルをダウンロードします。"
+
+#: app/(app)/[emailAccountId]/settings/api-key-messages.ts
 msgid "Read inbox settings for this inbox."
 msgstr "この受信トレイの設定を読み取ります。"
 

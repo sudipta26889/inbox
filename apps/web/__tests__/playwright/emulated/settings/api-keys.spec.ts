@@ -32,13 +32,15 @@ test("creates, authorizes, lists, and revokes an API key", async ({
     name: "Create new secret key",
   });
   await createDialog.getByLabel("Name (optional)").fill(API_KEY_NAME);
-  await expect(createDialog.getByRole("checkbox")).toHaveCount(4);
+  await expect(createDialog.getByRole("checkbox")).toHaveCount(5);
   for (const name of ["Read rules", "Write rules", "Read stats"]) {
     await expect(createDialog.getByRole("checkbox", { name })).toBeChecked();
   }
-  await expect(
-    createDialog.getByRole("checkbox", { name: "Unsubscribe senders" }),
-  ).not.toBeChecked();
+  for (const name of ["Unsubscribe senders", "Read emails"]) {
+    await expect(
+      createDialog.getByRole("checkbox", { name }),
+    ).not.toBeChecked();
+  }
   await createDialog.getByRole("button", { name: "Create" }).click();
   await expect(page.getByText("API key created!", { exact: true })).toBeVisible(
     { timeout: 60_000 },

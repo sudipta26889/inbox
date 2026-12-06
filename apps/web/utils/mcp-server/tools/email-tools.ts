@@ -19,14 +19,14 @@ import { getMessage as getOutlookMessage } from "@/utils/outlook/message";
 import { extractEmailId } from "./url-parser";
 import { getThread } from "@/utils/gmail/thread";
 import {
+  assertAttachmentSize,
   downloadAndParseAttachments,
   downloadGmailAttachment,
+  findGmailAttachmentMetadata,
   type GmailAttachment,
 } from "./gmail-attachments";
 
 const logger = createScopedLogger("mcp-email-tools");
-
-const MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024;
 
 type DraftAttachmentInput = {
   filename: string;
@@ -1084,24 +1084,13 @@ async function findGmailAttachment(
 
   const gmail = await getGmailClientForAccount(emailAccount);
   // Also proves the message lives in this account before any download.
-  const message = parseMessage(
-    await getGmailMessage(params.messageId, gmail, "full"),
-  );
-  // ponytail: Gmail can rotate attachment ids between reads, so a miss here
-  // only drops filename/mimeType; the download itself still works.
-  const attachment = message.attachments?.find(
-    (a) => a.attachmentId === params.attachmentId,
+  const attachment = await findGmailAttachmentMetadata(
+    params.messageId,
+    params.attachmentId,
+    gmail,
   );
 
   return { gmail, attachment };
-}
-
-function assertAttachmentSize(size: number) {
-  if (size > MAX_ATTACHMENT_BYTES) {
-    throw new Error(
-      `Attachment is ${(size / 1024 / 1024).toFixed(1)} MB, over the ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MB get_attachment limit.`,
-    );
-  }
 }
 
 async function listAccountEmails(userId: string) {

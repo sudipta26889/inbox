@@ -1,17 +1,42 @@
 import type { gmail_v1 } from "@googleapis/gmail";
 import type { Logger } from "@/utils/logger";
 import { getGmailAttachment } from "@/utils/gmail/attachment";
+import { getMessage, parseMessage } from "@/utils/gmail/message";
 import {
   parseAttachment,
   type ParsedAttachment,
   type AttachmentParseOptions,
 } from "@/utils/mcp-server/tools/attachment-parser";
 
+const MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024;
+
+export class AttachmentTooLargeError extends Error {}
+
 export interface GmailAttachment {
   attachmentId: string;
   filename: string;
   mimeType: string;
   size: number;
+}
+
+export function assertAttachmentSize(size: number) {
+  if (size > MAX_ATTACHMENT_BYTES) {
+    throw new AttachmentTooLargeError(
+      `Attachment is ${(size / 1024 / 1024).toFixed(1)} MB, over the ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MB get_attachment limit.`,
+    );
+  }
+}
+
+/** Reading the message also proves it lives in this mailbox. */
+export async function findGmailAttachmentMetadata(
+  messageId: string,
+  attachmentId: string,
+  gmail: gmail_v1.Gmail,
+) {
+  const message = parseMessage(await getMessage(messageId, gmail, "full"));
+  // ponytail: Gmail can rotate attachment ids between reads, so a miss here
+  // only drops filename/mimeType; the download itself still works.
+  return message.attachments?.find((a) => a.attachmentId === attachmentId);
 }
 
 export async function downloadGmailAttachment(
