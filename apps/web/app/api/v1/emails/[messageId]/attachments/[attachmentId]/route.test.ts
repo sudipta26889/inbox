@@ -92,6 +92,10 @@ describe("GET /api/v1/emails/{messageId}/attachments/{attachmentId}", () => {
     const response = await call({ account });
 
     expect(response.status).toBe(403);
+    // The same refusal, in the same shape, as the other email routes.
+    await expect(response.json()).resolves.toMatchObject({
+      error: { message: "This API key cannot read that account" },
+    });
     expect(getGmailClientForEmail).not.toHaveBeenCalled();
   });
 
