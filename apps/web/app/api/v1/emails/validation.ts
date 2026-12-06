@@ -1,7 +1,15 @@
 import { z } from "zod";
 
+const accountParam = z
+  .string()
+  .min(1, "account cannot be empty")
+  .optional()
+  .describe(
+    "This API key's own account, as an id or email address. Defaults to it; any other account is refused.",
+  );
+
 export const emailsQuerySchema = z.object({
-  account: z.string().min(1, "account is required"),
+  account: accountParam,
   query: z.string().min(1, "query is required"),
   limit: z.coerce.number().int().min(1).max(100).optional().default(25),
   cursor: z.string().optional(),
@@ -27,7 +35,7 @@ export const emailPathParamsSchema = z.object({
 });
 
 export const emailDetailQuerySchema = z.object({
-  account: z.string().min(1, "account is required"),
+  account: accountParam,
 });
 
 export const attachmentPathParamsSchema = emailPathParamsSchema.extend({
