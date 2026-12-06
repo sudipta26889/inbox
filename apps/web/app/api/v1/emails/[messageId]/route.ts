@@ -1,19 +1,20 @@
 import { NextResponse } from "next/server";
 import { withAccountApiKey } from "@/utils/api-middleware";
 import { createEmailProvider } from "@/utils/email/provider";
+import { SafeError } from "@/utils/error";
 import { extractEmailAddresses } from "@/utils/email";
 import {
   emailDetailQuerySchema,
   emailPathParamsSchema,
 } from "@/app/api/v1/emails/validation";
-import { assertKeyAccount } from "@/app/api/v1/emails/resolve-account";
+import { resolveUserAccount } from "@/app/api/v1/emails/resolve-account";
 import type { ParsedMessage } from "@/utils/types";
 
 export const GET = withAccountApiKey(
   "v1/emails/detail",
   [],
   async (request, { params }) => {
-    const { emailAccountId, provider } = request.apiAuth;
+    const { userId } = request.apiAuth;
     const { messageId } = emailPathParamsSchema.parse(await params);
 
     const { searchParams } = new URL(request.url);
@@ -30,11 +31,20 @@ export const GET = withAccountApiKey(
       );
     }
 
-    assertKeyAccount(queryParsed.data.account, request.apiAuth, request.logger);
+    const resolved = await resolveUserAccount({
+      userId,
+      requestedAccountId: queryParsed.data.account,
+    });
+    if (!resolved) {
+      throw new SafeError(
+        "Requested account is not linked to this API key's user",
+        403,
+      );
+    }
 
     const emailProvider = await createEmailProvider({
-      emailAccountId,
-      provider,
+      emailAccountId: resolved.emailAccountId,
+      provider: resolved.provider,
       logger: request.logger,
     });
 

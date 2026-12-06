@@ -1,11 +1,27 @@
 import { NextResponse } from "next/server";
+import prisma from "@/utils/prisma";
+import { accessibleEmailAccountWhere } from "@/utils/email-account-access";
 import { withAccountApiKey } from "@/utils/api-middleware";
 
-// A key is made for one mailbox, so it learns of no other.
 export const GET = withAccountApiKey("v1/accounts", [], async (request) => {
-  const { emailAccountId, email, provider } = request.apiAuth;
+  const { userId, emailAccountId: keyEmailAccountId } = request.apiAuth;
+
+  const emailAccounts = await prisma.emailAccount.findMany({
+    where: accessibleEmailAccountWhere(userId),
+    select: {
+      id: true,
+      email: true,
+      account: { select: { provider: true } },
+    },
+    orderBy: { createdAt: "asc" },
+  });
 
   return NextResponse.json({
-    accounts: [{ id: emailAccountId, email, provider, is_default: true }],
+    accounts: emailAccounts.map((a) => ({
+      id: a.id,
+      email: a.email,
+      provider: a.account?.provider ?? "unknown",
+      is_default: a.id === keyEmailAccountId,
+    })),
   });
 });
