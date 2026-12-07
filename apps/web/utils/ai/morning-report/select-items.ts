@@ -1,5 +1,5 @@
 // utils/ai/morning-report/select-items.ts
-import { NoObjectGeneratedError } from "ai";
+import { APICallError, NoObjectGeneratedError } from "ai";
 import chunk from "lodash/chunk";
 import { z } from "zod";
 import type { AgentMemory } from "@/utils/ai/assistant/agent-context";
@@ -169,6 +169,10 @@ ${threads.map((item) => formatReplyLine(item, timeZone)).join("\n") || "(none)"}
           // Name only: gateway and parse errors can echo mail text or model
           // output.
           error: error instanceof Error ? error.name : "unknown",
+          ...(APICallError.isInstance(error) &&
+            typeof error.statusCode === "number" && {
+              statusCode: error.statusCode,
+            }),
           ...(unreadable && {
             finishReason: error.finishReason,
             outputTokens: error.usage?.outputTokens,
@@ -183,6 +187,11 @@ ${threads.map((item) => formatReplyLine(item, timeZone)).join("\n") || "(none)"}
           lines.length > MIN_LINES_TO_SPLIT
         ) {
           const [first, second] = chunk(lines, Math.ceil(lines.length / 2));
+          logger.info("Morning report batch split", {
+            batch,
+            size: lines.length,
+            halves: [first.length, second.length],
+          });
           parts.splice(
             position + 1,
             0,
