@@ -63,6 +63,7 @@ import {
 } from "@/utils/llms/overmind-telemetry";
 import {
   FLINT_MAX_OUTPUT_TOKENS,
+  FLINT_OUTPUT_CAPS,
   FlintBusyError,
   isFlintModel,
   withFlintStream,
@@ -385,6 +386,7 @@ export function createGenerateText({
               ...commonOptions,
               ...getFlintOutputCap(
                 candidate.modelName,
+                label,
                 protectedRequestOptions.maxOutputTokens,
               ),
               telemetry: buildLlmTelemetry({
@@ -607,6 +609,7 @@ export function createGenerateObject({
         ...commonOptions,
         ...getFlintOutputCap(
           candidate.modelName,
+          label,
           (protectedOptions as { maxOutputTokens?: number }).maxOutputTokens,
         ),
         telemetry: buildLlmTelemetry({
@@ -1535,10 +1538,11 @@ function isFlintBusyError(error: unknown): boolean {
 
 function getFlintOutputCap(
   modelName: string,
+  label: string,
   maxOutputTokens: number | undefined,
 ): { maxOutputTokens?: number } {
   return isFlintModel(modelName) && maxOutputTokens === undefined
-    ? { maxOutputTokens: FLINT_MAX_OUTPUT_TOKENS }
+    ? { maxOutputTokens: FLINT_OUTPUT_CAPS[label] ?? FLINT_MAX_OUTPUT_TOKENS }
     : {};
 }
 

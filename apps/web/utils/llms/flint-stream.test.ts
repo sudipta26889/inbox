@@ -199,6 +199,37 @@ describe("withFlintStream", () => {
     );
   });
 
+  it.each([
+    {
+      shape: "a returned answer",
+      run: async () => ({
+        finishReason: "length",
+        usage: { outputTokens: 8192 },
+      }),
+    },
+    {
+      shape: "a thrown error",
+      run: async () => {
+        throw Object.assign(new Error("OTP 123456"), {
+          finishReason: "length",
+          usage: { outputTokens: 8192 },
+        });
+      },
+    },
+  ])("logs a cut-off once, counts only, for $shape", async ({ run }) => {
+    const info = vi.spyOn(logger, "info");
+
+    await flint<unknown>(run, "rule-choice").catch(() => {});
+
+    expect(info).toHaveBeenCalledExactlyOnceWith("Flint call", {
+      label: "rule-choice",
+      completionTokens: 8192,
+      cutOff: true,
+      waitedSeconds: 0,
+      seconds: 0,
+    });
+  });
+
   it("exposes the default output cap", () => {
     expect(FLINT_MAX_OUTPUT_TOKENS).toBe(8192);
   });

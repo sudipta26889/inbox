@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   RATE_LIMITS,
   checkA2aRequestRateLimit,
@@ -68,6 +68,10 @@ describe("A2A Rate Limiting", () => {
   });
 
   describe("checkRateLimit", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
     it("allows requests under the limit", async () => {
       rateLimit.findMany.mockResolvedValue(rows(10));
 
@@ -122,6 +126,9 @@ describe("A2A Rate Limiting", () => {
     });
 
     it("keeps minute and hour buckets separate", async () => {
+      // In an hour's last minute both buckets end together.
+      vi.useFakeTimers({ now: new Date("2026-01-01T10:30:15Z") });
+
       await checkRateLimit("client:test-client", "minute", 60);
       await checkRateLimit("client:test-client", "hour", 1000);
 
