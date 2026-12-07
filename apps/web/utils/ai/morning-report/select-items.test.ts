@@ -1,7 +1,9 @@
 // utils/ai/morning-report/select-items.test.ts
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { APICallError, NoObjectGeneratedError } from "ai";
 import { createTestLogger, getEmailAccount } from "@/__tests__/helpers";
+import { FlintBusyError, withFlintStream } from "@/utils/llms/flint-stream";
+import { getModel } from "@/utils/llms/model";
 import type { Candidate } from "@/utils/morning-report/candidates";
 import type { ReplyItem } from "@/utils/morning-report/reply-state";
 
@@ -28,6 +30,13 @@ vi.mock("@/utils/llms/model", () => ({
     model: {},
     providerOptions: undefined,
     fallbackModels: [],
+  })),
+  getInteractiveModel: vi.fn(() => ({
+    provider: "litellm",
+    modelName: "gpt-oss-20b",
+    model: { modelId: "interactive" },
+    fallbackModels: [],
+    interactive: true,
   })),
 }));
 
@@ -150,8 +159,13 @@ describe("selectionSchema", () => {
 });
 
 describe("aiSelectReportItems", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
+    mockGenerateObject.mockReset();
     mockGenerateObject.mockResolvedValue({
       object: { items: [] },
       usage: null,
@@ -498,6 +512,108 @@ describe("aiSelectReportItems", () => {
     expect(JSON.stringify(warn.mock.calls)).not.toContain("123456");
   });
 
+  // The digest cannot be put off until later, unlike other callers. A saved
+  // account model has no chain of its own.
+  it.each([
+    { chain: "no fallback chain (saved model)", fallbackModels: [] },
+    {
+      chain: "its own fallback chain",
+      fallbackModels: [
+        {
+          provider: "litellm",
+          modelName: "other",
+          model: { modelId: "other" },
+        },
+      ],
+    },
+  ])("asks the interactive model when Flint is busy, with $chain", async ({
+    fallbackModels,
+  }) => {
+    vi.mocked(getModel).mockReturnValueOnce(flintModel(fallbackModels));
+    mockGenerateObject
+      .mockRejectedValueOnce(new FlintBusyError())
+      .mockResolvedValueOnce(picked("1.1"));
+
+    const result = await selectFrom({ candidates: makeCandidates(20) });
+
+    expect(mockGenerateObject.mock.calls.map(([o]) => o.model.modelId)).toEqual(
+      ["primary", "interactive"],
+    );
+    expect(result.items.map((item) => item.id)).toEqual(["1.1"]);
+    expect(result.uncheckedIds).toEqual([]);
+  });
+
+  it("waits only 5 minutes for a Flint turn", async () => {
+    vi.useFakeTimers();
+    vi.mocked(getModel).mockReturnValueOnce(flintModel([]));
+    let release!: () => void;
+    const otherCall = withFlintStream({
+      modelName: "recursivesi/flint",
+      label: "other",
+      logger: createTestLogger(),
+      run: () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    });
+
+    const pending = selectFrom({ candidates: makeCandidates(3) });
+    await vi.advanceTimersByTimeAsync(5 * 60 * 1000 - 1000);
+    expect(mockGenerateObject).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2000);
+
+    expect(mockGenerateObject.mock.calls.map(([o]) => o.model.modelId)).toEqual(
+      ["interactive"],
+    );
+    await expect(pending).resolves.toMatchObject({ uncheckedIds: [] });
+    release();
+    await otherCall;
+  });
+
+  it("stops asking once the run deadline has passed", async () => {
+    vi.useFakeTimers();
+    mockGenerateObject.mockImplementationOnce(async () => {
+      vi.advanceTimersByTime(45 * 60 * 1000);
+      return picked("1.1");
+    });
+    const logger = createTestLogger();
+    const warn = vi.spyOn(logger, "warn");
+
+    const result = await selectFrom({
+      candidates: makeCandidates(55),
+      logger,
+    });
+
+    expect(mockGenerateObject).toHaveBeenCalledOnce();
+    expect(result.items.map((item) => item.id)).toEqual(["1.1"]);
+    expect(result.uncheckedIds).toEqual(ids(21, 55));
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      "Morning report deadline reached",
+      { checked: 20, unchecked: 35 },
+    );
+  });
+
+  it("aborts the call in flight at the deadline and does not split it", async () => {
+    vi.useFakeTimers();
+    mockGenerateObject.mockImplementation(
+      ({ abortSignal }) =>
+        new Promise((_, reject) => {
+          abortSignal.addEventListener("abort", () =>
+            reject(abortSignal.reason),
+          );
+        }),
+    );
+
+    const pending = selectFrom({ candidates: makeCandidates(40) });
+    await vi.advanceTimersByTimeAsync(45 * 60 * 1000);
+
+    await expect(pending).resolves.toEqual({
+      items: [],
+      uncheckedIds: ids(1, 40),
+    });
+    expect(mockGenerateObject).toHaveBeenCalledOnce();
+  });
+
   it("resolves when the only batch fails", async () => {
     mockGenerateObject.mockRejectedValueOnce(new Error("only"));
 
@@ -534,6 +650,15 @@ function selectFrom({
     timeZone: "Asia/Kolkata",
     logger,
   });
+}
+
+function flintModel(fallbackModels: unknown[]) {
+  return {
+    provider: "litellm",
+    modelName: "recursivesi/flint",
+    model: { modelId: "primary" },
+    fallbackModels,
+  } as never;
 }
 
 function makeCandidates(count: number) {

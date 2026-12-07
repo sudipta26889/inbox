@@ -11,6 +11,9 @@ import { redis } from "@/utils/redis";
 // yesterday's. ponytail: Redis with a TTL, not a table — nothing reads this
 // back beyond the next day. Move to Prisma if digest history is ever wanted.
 const DIGEST_TTL_SECONDS = 60 * 60 * 48;
+// The remote agent runs its whole turn before answering and can be slow. This
+// runs after the report is delivered, so waiting delays nobody's report.
+const DIGEST_PUSH_TIMEOUT_MS = 30 * 60 * 1000;
 
 export type DailyDigest = {
   userId: string;
@@ -21,6 +24,7 @@ export type DailyDigest = {
   accounts: { emailAccountId: string; email: string }[];
   readEmailAccountIds: string[];
   failures: { emailAccountId: string; email: string; error: string }[];
+  uncheckedCount: number;
 };
 
 export async function buildDailyDigest({
@@ -44,6 +48,7 @@ export async function buildDailyDigest({
     accounts: report.accounts,
     readEmailAccountIds: report.readEmailAccountIds,
     failures: report.failures,
+    uncheckedCount: report.uncheckedCount,
   };
 }
 
@@ -71,19 +76,23 @@ export async function pushDailyDigestToRemoteAgents({
   const results = await Promise.allSettled(
     agentUrls.map(async (agentUrl) => {
       const endpoint = await resolveA2aEndpoint(agentUrl);
-      const result = await sendA2aMessage(endpoint, {
-        text: `Daily inbox digest for ${digest.date}\n\n${digest.text}`,
-        data: {
-          kind: "inbox.daily_digest",
-          date: digest.date,
-          generated_at: digest.generatedAt,
-          since: digest.since,
-          text: digest.text,
-          accounts: digest.accounts.map((account) => account.email),
-          failed_accounts: digest.failures.map((failure) => failure.email),
+      const result = await sendA2aMessage(
+        endpoint,
+        {
+          text: `Daily inbox digest for ${digest.date}\n\n${digest.text}`,
+          data: {
+            kind: "inbox.daily_digest",
+            date: digest.date,
+            generated_at: digest.generatedAt,
+            since: digest.since,
+            text: digest.text,
+            accounts: digest.accounts.map((account) => account.email),
+            failed_accounts: digest.failures.map((failure) => failure.email),
+          },
+          contextId: `inbox-digest-${digest.date}`,
         },
-        contextId: `inbox-digest-${digest.date}`,
-      });
+        { timeoutMs: DIGEST_PUSH_TIMEOUT_MS },
+      );
 
       if (result.error) throw new Error(result.error.message);
       return result;

@@ -482,6 +482,7 @@ export function createGenerateObject({
   modelOptions,
   promptHardening,
   cacheSystemPrompt,
+  whenFlintBusy,
   onModelUsed,
 }: {
   emailAccount: LlmEmailAccount;
@@ -490,6 +491,9 @@ export function createGenerateObject({
   promptHardening: PromptHardening;
   // Only set when the system prompt is stable across requests for an account.
   cacheSystemPrompt?: boolean;
+  // For a caller that cannot defer: wait this long for a turn, then ask this
+  // model instead.
+  whenFlintBusy?: { maxWaitMs: number; fallback: ResolvedModel };
   onModelUsed?: (candidate: {
     provider: string;
     modelName: string;
@@ -628,6 +632,8 @@ export function createGenerateObject({
           interactive: effectiveModelOptions.interactive,
           label,
           logger,
+          abortSignal: options.abortSignal,
+          maxWaitMs: whenFlintBusy?.maxWaitMs,
           run: (queueOptions) =>
             generateObject<SCHEMA, OUTPUT, RESULT>({
               ...request,
@@ -738,7 +744,18 @@ export function createGenerateObject({
       } catch (error) {
         if (error instanceof SafeError) throw error;
         // Not a failure: the caller defers the request (see isLlmUnavailableError).
-        if (isFlintBusyError(error)) throw error;
+        const isBusy = isFlintBusyError(error);
+        const busyFallback = isBusy ? whenFlintBusy?.fallback : undefined;
+        if (isBusy && (!busyFallback || busyFallback === candidate))
+          throw error;
+        // The busy fallback replaces whatever was left of the chain.
+        if (busyFallback) {
+          modelCandidates.splice(
+            index + 1,
+            Number.POSITIVE_INFINITY,
+            busyFallback,
+          );
+        }
 
         attachLlmRepairMetadata(
           error,
@@ -750,7 +767,8 @@ export function createGenerateObject({
           }),
         );
 
-        if (nextCandidate && shouldFallbackToNextModel(error)) {
+        const fallback = busyFallback ?? nextCandidate;
+        if (fallback && (isBusy || shouldFallbackToNextModel(error))) {
           fallbackFailures.push({
             provider: candidate.provider,
             model: candidate.modelName,
@@ -760,8 +778,8 @@ export function createGenerateObject({
             label,
             provider: candidate.provider,
             model: candidate.modelName,
-            fallbackProvider: nextCandidate.provider,
-            fallbackModel: nextCandidate.modelName,
+            fallbackProvider: fallback.provider,
+            fallbackModel: fallback.modelName,
             error,
           });
           continue;

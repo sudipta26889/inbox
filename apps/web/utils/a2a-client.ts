@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { Agent, fetch as undiciFetch } from "undici";
 import { createScopedLogger } from "@/utils/logger";
 import { env } from "@/env";
 
@@ -135,6 +136,7 @@ async function resolveFromCard(base: string): Promise<string | null> {
 export async function sendA2aMessage(
   endpoint: string,
   params: A2aMessageParams,
+  { timeoutMs }: { timeoutMs?: number } = {},
 ): Promise<A2aResult> {
   const parts: Array<Record<string, unknown>> = [
     { kind: "text", text: params.text },
@@ -180,14 +182,14 @@ export async function sendA2aMessage(
   try {
     logger.info("Sending A2A message", { endpoint, method: "message/send" });
 
-    const response = await fetch(endpoint, {
-      method: "POST",
+    const response = await postMessage(endpoint, {
       headers,
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(A2A_TIMEOUT_MS),
+      timeoutMs,
     });
 
-    const json = await response.json();
+    // biome-ignore lint/suspicious/noExplicitAny: untyped remote JSON-RPC reply
+    const json = (await response.json()) as any;
 
     if (json.error) {
       logger.error("A2A agent returned error", {
@@ -259,6 +261,33 @@ export function buildA2aEmailPayload(
     },
     contextId: `inbox-${email.threadId}`,
   };
+}
+
+function postMessage(
+  endpoint: string,
+  {
+    headers,
+    body,
+    timeoutMs,
+  }: { headers: Record<string, string>; body: string; timeoutMs?: number },
+) {
+  const init = {
+    method: "POST",
+    headers,
+    body,
+    signal: AbortSignal.timeout(timeoutMs ?? A2A_TIMEOUT_MS),
+  };
+  if (!timeoutMs) return fetch(endpoint, init);
+
+  // fetch gives up on response headers after 300 s whatever the signal says,
+  // and a blocking send gets none until the agent's run ends.
+  return undiciFetch(endpoint, {
+    ...init,
+    dispatcher: new Agent({
+      headersTimeout: timeoutMs,
+      bodyTimeout: timeoutMs,
+    }),
+  });
 }
 
 // Agent cards often advertise localhost URLs. Rewrite them to use the actual base URL's host.

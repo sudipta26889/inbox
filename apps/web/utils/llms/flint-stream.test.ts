@@ -203,3 +203,55 @@ describe("withFlintStream", () => {
     expect(FLINT_MAX_OUTPUT_TOKENS).toBe(8192);
   });
 });
+
+describe("withFlintStream abort signal", () => {
+  it("drops a call that is still waiting its turn", async () => {
+    const first = deferred();
+    const running = flint(() => first.promise);
+    const controller = new AbortController();
+    const run = vi.fn(async () => "never");
+
+    const waiting = withFlintStream({
+      modelName: FLINT_MODEL_NAME,
+      label: "test",
+      logger,
+      abortSignal: controller.signal,
+      run,
+    });
+    controller.abort(new Error("deadline"));
+
+    await expect(waiting).rejects.toThrow("deadline");
+    first.resolve("done");
+    await running;
+    expect(run).not.toHaveBeenCalled();
+  });
+});
+
+describe("withFlintStream wait limit", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("lets one caller wait less while the others keep 30 minutes", async () => {
+    vi.useFakeTimers();
+    const first = deferred();
+    const running = flint(() => first.promise);
+    const patient = flint(async () => "patient");
+    const hurried = withFlintStream({
+      modelName: FLINT_MODEL_NAME,
+      label: "test",
+      logger,
+      maxWaitMs: 1000,
+      run: async () => "never",
+    });
+    const hurriedResult = expect(hurried).rejects.toThrow(FlintBusyError);
+
+    await vi.advanceTimersByTimeAsync(FLINT_MAX_WAIT_MS - 1000);
+    await hurriedResult;
+    first.resolve("done");
+
+    await expect(patient).resolves.toBe("patient");
+    await running;
+    expect(FLINT_MAX_WAIT_MS).toBe(30 * 60 * 1000);
+  });
+});

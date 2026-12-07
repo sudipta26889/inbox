@@ -5,7 +5,7 @@ import { z } from "zod";
 import type { AgentMemory } from "@/utils/ai/assistant/agent-context";
 import { formatInUserTimezone } from "@/utils/date";
 import { createGenerateObject, isTimeoutOrAbort } from "@/utils/llms";
-import { getModel } from "@/utils/llms/model";
+import { getInteractiveModel, getModel } from "@/utils/llms/model";
 import type { EmailAccountWithAI } from "@/utils/llms/types";
 import type { Logger } from "@/utils/logger";
 import type { Candidate } from "@/utils/morning-report/candidates";
@@ -24,6 +24,12 @@ const MIN_LINES_TO_SPLIT = 5;
 // ponytail: Flint's thinking on this prompt alone runs 5-8k tokens, which fills
 // the default Flint cap and leaves no answer. Raise again if "length" returns.
 const MAX_OUTPUT_TOKENS = 16_384;
+// A late report is worth less than a partly sorted one: on a jammed model the
+// queue waits and timeouts add up to hours. Counted from the first batch.
+const SELECTION_DEADLINE_MS = 45 * 60 * 1000;
+// A digest cannot defer, and the run has a 45-min deadline: the usual 30-min
+// wait for a Flint turn would leave room for little else.
+const DIGEST_FLINT_WAIT_MS = 5 * 60 * 1000;
 
 export const REPORT_SECTIONS = [
   "money",
@@ -118,6 +124,12 @@ ${
     // Email text is untrusted; upstream's hardening appends the <security>
     // block the fork wrote into this prompt by hand.
     promptHardening: { trust: "untrusted", level: "compact" },
+    // The interactive model is local and never queues behind Flint. A saved
+    // account model has no fallback chain of its own.
+    whenFlintBusy: {
+      maxWaitMs: DIGEST_FLINT_WAIT_MS,
+      fallback: getInteractiveModel("default"),
+    },
   });
 
   const batches = chunk(candidates, MAX_CANDIDATES_PER_CALL);
@@ -134,6 +146,16 @@ ${
     isHalf: false,
   }));
 
+  // Not AbortSignal.timeout(): tests cannot fake its clock.
+  const deadline = new AbortController();
+  const deadlineTimer = setTimeout(
+    () =>
+      deadline.abort(
+        new DOMException("Morning report deadline", "TimeoutError"),
+      ),
+    SELECTION_DEADLINE_MS,
+  );
+
   // One at a time: the local model is a single shared machine. The loop also
   // visits the halves that are spliced in behind a failed batch.
   for (const [position, part] of parts.entries()) {
@@ -149,7 +171,7 @@ ${threads.map((item) => formatReplyLine(item, timeZone)).join("\n") || "(none)"}
 </threads>`;
 
     // Two failures in a row mean the model is down: stop asking.
-    if (failedInARow < 2) {
+    if (failedInARow < 2 && !deadline.signal.aborted) {
       try {
         const result = await generateObject({
           ...modelOptions,
@@ -157,6 +179,7 @@ ${threads.map((item) => formatReplyLine(item, timeZone)).join("\n") || "(none)"}
           prompt,
           schema: selectionSchema,
           maxOutputTokens: MAX_OUTPUT_TOKENS,
+          abortSignal: deadline.signal,
         });
         items.push(...result.object.items);
         failedInARow = 0;
@@ -183,6 +206,7 @@ ${threads.map((item) => formatReplyLine(item, timeZone)).join("\n") || "(none)"}
         // or never came back inside the wait.
         if (
           (unreadable || isTimeoutOrAbort(error)) &&
+          !deadline.signal.aborted &&
           !isHalf &&
           lines.length > MIN_LINES_TO_SPLIT
         ) {
@@ -206,6 +230,15 @@ ${threads.map((item) => formatReplyLine(item, timeZone)).join("\n") || "(none)"}
     }
 
     uncheckedIds.push(...[...lines, ...threads].map((item) => item.id));
+  }
+
+  clearTimeout(deadlineTimer);
+  if (deadline.signal.aborted && uncheckedIds.length) {
+    const total = candidates.length + replyItems.length;
+    logger.warn("Morning report deadline reached", {
+      checked: total - uncheckedIds.length,
+      unchecked: uncheckedIds.length,
+    });
   }
 
   return { items, uncheckedIds };

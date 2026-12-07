@@ -128,8 +128,6 @@ async function runDueDigests(logger: Logger, { force = false } = {}) {
           at: startedAt,
         });
 
-        await pushDailyDigestToRemoteAgents({ digest, logger: userLogger });
-
         // The catch is load-bearing: publishDigest reads the database to
         // resolve consent.
         for (const emailAccountId of digest.readEmailAccountIds) {
@@ -146,6 +144,9 @@ async function runDueDigests(logger: Logger, { force = false } = {}) {
             failedAccounts: digest.failures.map((failure) => failure.email),
           },
         });
+
+        // Last: a remote agent can take half an hour to answer.
+        await pushDailyDigestToRemoteAgents({ digest, logger: userLogger });
       } catch (postDeliveryError) {
         userLogger.error(
           "Morning report delivered but post-delivery step failed",
@@ -157,6 +158,7 @@ async function runDueDigests(logger: Logger, { force = false } = {}) {
       userLogger.info("Sent morning report", {
         date,
         failures: digest.failures.length,
+        unchecked: digest.uncheckedCount,
       });
       generated += 1;
     } catch (error) {
