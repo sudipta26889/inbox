@@ -2,7 +2,7 @@ import { z } from "zod";
 import { createGenerateObject } from "@/utils/llms";
 import type { EmailAccountWithAI } from "@/utils/llms/types";
 import type { EmailForLLM, RuleWithActions } from "@/utils/types";
-import { getModel, type ModelType } from "@/utils/llms/model";
+import { getInteractiveModel, type ModelType } from "@/utils/llms/model";
 import { getUserInfoPrompt, getEmailListPrompt } from "@/utils/ai/helpers";
 import type { ConversationStatus } from "@/utils/reply-tracker/conversation-status-config";
 import { THREAD_STATUS_LATEST_MESSAGE_MAX_LENGTH } from "@/utils/reply-tracker/thread-status-context";
@@ -172,7 +172,9 @@ ${getEmailListPrompt({
 
 Based on the full thread context above, determine the current status of this thread.`.trim();
 
-  const modelOptions = getModel(emailAccount.user, modelType);
+  // Not the account's model: Flint often spends its whole output cap thinking
+  // about this one-word answer and returns nothing.
+  const modelOptions = getInteractiveModel(modelType ?? "default");
 
   const generateObject = createGenerateObject({
     emailAccount,
