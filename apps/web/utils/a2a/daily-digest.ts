@@ -1,4 +1,5 @@
 import {
+  A2A_LONG_WAIT_MS,
   getRemoteAgentUrls,
   resolveA2aEndpoint,
   sendA2aMessage,
@@ -11,9 +12,6 @@ import { redis } from "@/utils/redis";
 // yesterday's. ponytail: Redis with a TTL, not a table — nothing reads this
 // back beyond the next day. Move to Prisma if digest history is ever wanted.
 const DIGEST_TTL_SECONDS = 60 * 60 * 48;
-// The remote agent runs its whole turn before answering and can be slow. This
-// runs after the report is delivered, so waiting delays nobody's report.
-const DIGEST_PUSH_TIMEOUT_MS = 30 * 60 * 1000;
 
 export type DailyDigest = {
   userId: string;
@@ -91,7 +89,8 @@ export async function pushDailyDigestToRemoteAgents({
           },
           contextId: `inbox-digest-${digest.date}`,
         },
-        { timeoutMs: DIGEST_PUSH_TIMEOUT_MS },
+        // Runs after the report is delivered, so waiting delays nobody.
+        { timeoutMs: A2A_LONG_WAIT_MS },
       );
 
       if (result.error) throw new Error(result.error.message);

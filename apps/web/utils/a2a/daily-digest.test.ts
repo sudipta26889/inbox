@@ -7,7 +7,8 @@ import {
 } from "@/utils/a2a-client";
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/utils/a2a-client", () => ({
+vi.mock("@/utils/a2a-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/utils/a2a-client")>()),
   getRemoteAgentUrls: vi.fn(),
   resolveA2aEndpoint: vi.fn(),
   sendA2aMessage: vi.fn(),
