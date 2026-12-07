@@ -1,11 +1,20 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { getEmail, getEmailAccount } from "@/__tests__/helpers";
 import { SystemType } from "@/generated/prisma/enums";
 import {
   buildThreadStatusSystemPrompt,
+  determineThreadStatusWithLlm,
   getConversationStatusDefinitions,
 } from "./determine-thread-status";
 import { getRuleConfig } from "@/utils/rule/consts";
 import type { RuleWithActions } from "@/utils/types";
+import { createGenerateObject } from "@/utils/llms";
+
+vi.mock("@/utils/llms", () => ({
+  createGenerateObject: vi.fn(() => async () => ({
+    object: { status: "FYI", rationale: "update" },
+  })),
+}));
 
 function rule(
   systemType: SystemType,
@@ -111,6 +120,35 @@ describe("buildThreadStatusSystemPrompt", () => {
     expect(prompt).not.toContain("* FYI");
     expect(prompt).toContain(
       "status: One of TO_REPLY, AWAITING_REPLY, ACTIONED",
+    );
+  });
+});
+
+describe("determineThreadStatusWithLlm", () => {
+  it("uses the interactive model even when the account has a saved Flint model", async () => {
+    const emailAccount = getEmailAccount();
+    emailAccount.user = {
+      aiProvider: "litellm",
+      aiModel: "recursivesi/flint",
+      aiApiKey: null,
+    };
+
+    await determineThreadStatusWithLlm({
+      emailAccount,
+      threadMessages: [getEmail()],
+      userSentLastEmail: false,
+      definitions: getConversationStatusDefinitions([]),
+    });
+
+    expect(createGenerateObject).toHaveBeenCalledWith(
+      expect.objectContaining({
+        label: "Determine thread status",
+        modelOptions: expect.objectContaining({
+          provider: "litellm",
+          modelName: "gpt-oss-20b",
+          interactive: true,
+        }),
+      }),
     );
   });
 });
