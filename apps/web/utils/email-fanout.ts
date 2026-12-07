@@ -1,6 +1,7 @@
 import { env } from "@/env";
 import { SystemType } from "@/generated/prisma/enums";
 import {
+  A2A_LONG_WAIT_MS,
   getRemoteAgentUrls,
   resolveA2aEndpoint,
   sendA2aMessage,
@@ -108,16 +109,20 @@ async function sendToMitra({
 
   await Promise.allSettled(
     getRemoteAgentUrls().map(async (agentUrl) =>
-      sendA2aMessage(await resolveA2aEndpoint(agentUrl), {
-        text,
-        data: {
-          source: "inbox",
-          messageId: message.id,
-          threadId: message.threadId,
-          rules: rules.map((rule) => rule.name),
+      sendA2aMessage(
+        await resolveA2aEndpoint(agentUrl),
+        {
+          text,
+          data: {
+            source: "inbox",
+            messageId: message.id,
+            threadId: message.threadId,
+            rules: rules.map((rule) => rule.name),
+          },
+          contextId: `inbox-${message.threadId}`,
         },
-        contextId: `inbox-${message.threadId}`,
-      }),
+        { timeoutMs: A2A_LONG_WAIT_MS },
+      ),
     ),
   );
 }

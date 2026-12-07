@@ -11,6 +11,10 @@ const A2A_CARD_TIMEOUT_MS = 10_000;
 // Mitra measured 11.1s for a trivial prompt, so the old shared 10s budget
 // aborted the request just before it completed.
 const A2A_TIMEOUT_MS = 120_000;
+// For sends nobody waits on: the remote agent may take as long as it needs.
+export const A2A_LONG_WAIT_MS = 30 * 60 * 1000;
+// One connection pool per timeout value, shared by every send.
+const dispatchers = new Map<number, Agent>();
 const ENDPOINT_CACHE_TTL_MS = 10 * 60 * 1000;
 const endpointCache = new Map<
   string,
@@ -164,6 +168,9 @@ export async function sendA2aMessage(
     },
   };
 
+  // An endpoint may carry credentials in its query or userinfo.
+  const agentHost = URL.parse(endpoint)?.host;
+
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
   };
@@ -175,12 +182,12 @@ export async function sendA2aMessage(
     headers.Authorization = `Bearer ${token}`;
   } else if (token) {
     logger.warn("Not sending A2A token to an unconfigured origin", {
-      endpoint,
+      agentHost,
     });
   }
 
   try {
-    logger.info("Sending A2A message", { endpoint, method: "message/send" });
+    logger.info("Sending A2A message", { agentHost, method: "message/send" });
 
     const response = await postMessage(endpoint, {
       headers,
@@ -193,7 +200,7 @@ export async function sendA2aMessage(
 
     if (json.error) {
       logger.error("A2A agent returned error", {
-        endpoint,
+        agentHost,
         error: json.error,
       });
       return { error: json.error };
@@ -207,14 +214,14 @@ export async function sendA2aMessage(
     const state = task?.status?.state;
 
     logger.info("A2A message sent successfully", {
-      endpoint,
+      agentHost,
       taskId,
       state,
     });
 
     return { taskId, state };
   } catch (error) {
-    logger.error("A2A message send failed", { endpoint, error });
+    logger.error("A2A message send failed", { agentHost, error });
     return {
       error: {
         code: -1,
@@ -283,11 +290,20 @@ function postMessage(
   // and a blocking send gets none until the agent's run ends.
   return undiciFetch(endpoint, {
     ...init,
-    dispatcher: new Agent({
+    dispatcher: getDispatcher(timeoutMs),
+  });
+}
+
+function getDispatcher(timeoutMs: number) {
+  let dispatcher = dispatchers.get(timeoutMs);
+  if (!dispatcher) {
+    dispatcher = new Agent({
       headersTimeout: timeoutMs,
       bodyTimeout: timeoutMs,
-    }),
-  });
+    });
+    dispatchers.set(timeoutMs, dispatcher);
+  }
+  return dispatcher;
 }
 
 // Agent cards often advertise localhost URLs. Rewrite them to use the actual base URL's host.

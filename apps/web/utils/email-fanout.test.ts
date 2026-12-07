@@ -9,7 +9,8 @@ const { mockEnv } = vi.hoisted(() => ({
   mockEnv: {} as Record<string, string | undefined>,
 }));
 vi.mock("@/env", () => ({ env: mockEnv }));
-vi.mock("@/utils/a2a-client", () => ({
+vi.mock("@/utils/a2a-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/utils/a2a-client")>()),
   getRemoteAgentUrls: () => ["http://mitra.test"],
   resolveA2aEndpoint: async () => "http://mitra.test/a2a",
   sendA2aMessage: vi.fn(async () => ({ taskId: "t1" })),
@@ -61,6 +62,11 @@ describe("fanOutEmailAnalysis", () => {
     await flush();
 
     expect(sendA2aMessage).toHaveBeenCalledTimes(1);
+    expect(sendA2aMessage).toHaveBeenCalledWith(
+      "http://mitra.test/a2a",
+      expect.anything(),
+      { timeoutMs: 30 * 60 * 1000 },
+    );
     const body = JSON.parse(String(fetchMock.mock.calls[0]?.[1].body));
     expect(body).toMatchObject({
       message_id: "msg-1",

@@ -298,6 +298,20 @@ describe("sendA2aMessage", () => {
   });
 
   // fetch has its own 300 s header wait, which a longer signal does not lift.
+  it("logs a failed send with the agent's host only", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    mockFetch.mockRejectedValue(new Error("aborted"));
+
+    await sendA2aMessage("http://user:pw@agent.local:9/a2a?token=s3cret", {
+      text: "private words",
+    });
+
+    const logged = JSON.stringify(log.mock.calls);
+    expect(logged).toContain("agent.local:9");
+    expect(logged).not.toMatch(/s3cret|user:pw|private words/);
+    log.mockRestore();
+  });
+
   it("lifts the transport's own waits for a longer timeout", async () => {
     const timeout = vi.spyOn(AbortSignal, "timeout");
     mockUndiciFetch.mockResolvedValue({
@@ -320,6 +334,17 @@ describe("sendA2aMessage", () => {
       mockAgent,
     );
     expect(mockFetch).not.toHaveBeenCalled();
+
+    // Every email is sent this way, so a new pool per send would pile up.
+    await sendA2aMessage(
+      "http://agent.local/a2a",
+      { text: "again" },
+      { timeoutMs: 1_800_000 },
+    );
+    expect(mockAgent).toHaveBeenCalledTimes(1);
+    expect(mockUndiciFetch.mock.calls[1][1].dispatcher).toBe(
+      mockUndiciFetch.mock.calls[0][1].dispatcher,
+    );
     timeout.mockRestore();
   });
 
