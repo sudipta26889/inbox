@@ -1574,10 +1574,12 @@ const TIMEOUT_STATUS_CODES = new Set([408, 504, 524]);
 // arrives as a bare APICallError with a status and no cause.
 export function isTimeoutOrAbort(error: unknown): boolean {
   const last = RetryError.isInstance(error) ? error.lastError : error;
+  // The cause is not always kept, so the message is the last signal left.
   if (
     APICallError.isInstance(last) &&
-    last.statusCode !== undefined &&
-    TIMEOUT_STATUS_CODES.has(last.statusCode)
+    ((last.statusCode !== undefined &&
+      TIMEOUT_STATUS_CODES.has(last.statusCode)) ||
+      /Headers Timeout Error|Body Timeout Error/i.test(last.message))
   ) {
     return true;
   }

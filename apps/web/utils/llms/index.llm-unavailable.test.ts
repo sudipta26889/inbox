@@ -237,6 +237,25 @@ describe("isTimeoutOrAbort", () => {
     ).toBe(true);
   });
 
+  it("matches the production shape: timeout message, no cause, no status", () => {
+    const error = new APICallError({
+      message: "Cannot connect to API: Headers Timeout Error",
+      url: "http://x",
+      requestBodyValues: {},
+      isRetryable: true,
+    });
+    expect(isTimeoutOrAbort(error)).toBe(true);
+    expect(
+      isTimeoutOrAbort(
+        new RetryError({
+          message: "failed",
+          reason: "maxRetriesExceeded",
+          errors: [error],
+        }),
+      ),
+    ).toBe(true);
+  });
+
   it("matches a dropped socket with no status", () => {
     const error = new APICallError({
       message: "Cannot connect to API: other side closed",

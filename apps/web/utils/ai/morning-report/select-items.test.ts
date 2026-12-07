@@ -393,6 +393,26 @@ describe("aiSelectReportItems", () => {
     expect(result.uncheckedIds).toEqual([]);
   });
 
+  it("splits on the production timeout shape: message only, no cause, no status", async () => {
+    mockGenerateObject.mockImplementation(async ({ prompt }) => {
+      const range = emailRange(String(prompt));
+      if (range === "1-20") {
+        throw new APICallError({
+          message: "Cannot connect to API: Headers Timeout Error",
+          url: "http://x",
+          requestBodyValues: {},
+          isRetryable: true,
+        });
+      }
+      return picked(`1.${range.split("-")[0]}`);
+    });
+
+    const result = await selectFrom({ candidates: makeCandidates(20) });
+
+    expect(askedRanges()).toEqual(["1-20", "1-10", "11-20"]);
+    expect(result.uncheckedIds).toEqual([]);
+  });
+
   it("splits on a gateway 504, logs the split once and the status code", async () => {
     mockGenerateObject.mockImplementation(async ({ prompt }) => {
       const range = emailRange(String(prompt));
