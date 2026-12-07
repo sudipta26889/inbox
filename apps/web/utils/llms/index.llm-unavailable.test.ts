@@ -218,6 +218,48 @@ describe("isTimeoutOrAbort", () => {
     expect(isTimeoutOrAbort(error)).toBe(true);
   });
 
+  it.each([408, 504, 524])("matches a gateway %i", (statusCode) => {
+    const apiError = new APICallError({
+      message: "Gateway Timeout",
+      url: "http://litellm.test/v1/chat/completions",
+      requestBodyValues: {},
+      statusCode,
+    });
+    expect(isTimeoutOrAbort(apiError)).toBe(true);
+    expect(
+      isTimeoutOrAbort(
+        new RetryError({
+          message: "failed",
+          reason: "maxRetriesExceeded",
+          errors: [apiError],
+        }),
+      ),
+    ).toBe(true);
+  });
+
+  it("matches a dropped socket with no status", () => {
+    const error = new APICallError({
+      message: "Cannot connect to API: other side closed",
+      url: "http://litellm.test/v1/chat/completions",
+      requestBodyValues: {},
+      cause: named("SocketError", "UND_ERR_SOCKET", "other side closed"),
+    });
+    expect(isTimeoutOrAbort(error)).toBe(true);
+  });
+
+  it("does not match a 500 with no timeout cause", () => {
+    expect(
+      isTimeoutOrAbort(
+        new APICallError({
+          message: "boom",
+          url: "http://litellm.test/v1/chat/completions",
+          requestBodyValues: {},
+          statusCode: 500,
+        }),
+      ),
+    ).toBe(false);
+  });
+
   it("does not match an ordinary API error", () => {
     expect(
       isTimeoutOrAbort(

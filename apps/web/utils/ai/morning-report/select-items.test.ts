@@ -393,6 +393,43 @@ describe("aiSelectReportItems", () => {
     expect(result.uncheckedIds).toEqual([]);
   });
 
+  it("splits on a gateway 504, logs the split once and the status code", async () => {
+    mockGenerateObject.mockImplementation(async ({ prompt }) => {
+      const range = emailRange(String(prompt));
+      if (range === "1-20") {
+        throw new APICallError({
+          message: "Gateway Timeout",
+          url: "http://litellm.test/v1/chat/completions",
+          requestBodyValues: {},
+          statusCode: 504,
+          isRetryable: true,
+        });
+      }
+      return picked(`1.${range.split("-")[0]}`);
+    });
+    const logger = createTestLogger();
+    const info = vi.spyOn(logger, "info");
+    const warn = vi.spyOn(logger, "warn");
+
+    const result = await selectFrom({
+      candidates: makeCandidates(20),
+      logger,
+    });
+
+    expect(askedRanges()).toEqual(["1-20", "1-10", "11-20"]);
+    expect(result.uncheckedIds).toEqual([]);
+    expect(info).toHaveBeenCalledTimes(1);
+    expect(info).toHaveBeenCalledWith("Morning report batch split", {
+      batch: 1,
+      size: 20,
+      halves: [10, 10],
+    });
+    expect(warn).toHaveBeenCalledWith(
+      "Morning report batch failed",
+      expect.objectContaining({ statusCode: 504 }),
+    );
+  });
+
   it("does not split a half that times out, and counts it as a failure", async () => {
     failTimedOut((asked) => asked === "1-20" || asked === "1-10");
 

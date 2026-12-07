@@ -1562,10 +1562,33 @@ const TIMEOUT_ERROR_NAMES = new Set([
   "BodyTimeoutError",
 ]);
 
+const TIMEOUT_ERROR_CODES = new Set([
+  "UND_ERR_HEADERS_TIMEOUT",
+  "UND_ERR_BODY_TIMEOUT",
+  "UND_ERR_SOCKET",
+  "ECONNRESET",
+]);
+const TIMEOUT_STATUS_CODES = new Set([408, 504, 524]);
+
+// Also true when the gateway itself gives up and answers 408/504/524: that
+// arrives as a bare APICallError with a status and no cause.
 export function isTimeoutOrAbort(error: unknown): boolean {
-  let current: unknown = RetryError.isInstance(error) ? error.lastError : error;
+  const last = RetryError.isInstance(error) ? error.lastError : error;
+  if (
+    APICallError.isInstance(last) &&
+    last.statusCode !== undefined &&
+    TIMEOUT_STATUS_CODES.has(last.statusCode)
+  ) {
+    return true;
+  }
+  let current: unknown = last;
   for (let depth = 0; depth < 4 && current instanceof Error; depth++) {
-    if (TIMEOUT_ERROR_NAMES.has(current.name)) {
+    const code = (current as { code?: unknown }).code;
+    if (
+      TIMEOUT_ERROR_NAMES.has(current.name) ||
+      (typeof code === "string" && TIMEOUT_ERROR_CODES.has(code)) ||
+      /socket hang up|^terminated$/i.test(current.message)
+    ) {
       return true;
     }
     current = current.cause;
