@@ -1,6 +1,7 @@
 // utils/ai/morning-report/select-items.test.ts
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { APICallError, NoObjectGeneratedError } from "ai";
+import { MockLanguageModelV4 } from "ai/test";
 import { createTestLogger, getEmailAccount } from "@/__tests__/helpers";
 import { FlintBusyError, withFlintStream } from "@/utils/llms/flint-stream";
 import { getModel } from "@/utils/llms/model";
@@ -202,7 +203,7 @@ describe("aiSelectReportItems", () => {
     expect(instructions).toContain("section is one of: money");
     expect(instructions).toContain("<security>");
     // Room for the model's thinking as well as the answer.
-    expect(options.maxOutputTokens).toBe(16_384);
+    expect(options.maxOutputTokens).toBe(8192);
   });
 
   it("asks in sequential batches of 20, with the threads in the first only", async () => {
@@ -464,6 +465,60 @@ describe("aiSelectReportItems", () => {
     );
   });
 
+  // The real SDK and wrapper: a truncated answer is repairable JSON, which must
+  // not pass for a complete selection.
+  it("splits a 20-line batch whose answer was cut off mid-list", async () => {
+    const { generateObject } = await vi.importActual<typeof import("ai")>("ai");
+    mockGenerateObject.mockImplementation(generateObject);
+    const asked: string[] = [];
+    const model = new MockLanguageModelV4({
+      doGenerate: async ({ prompt }) => {
+        const range = emailRange(
+          JSON.stringify(prompt).replaceAll("\\n", "\n"),
+        );
+        asked.push(range);
+        const first = `{"id":"1.${range.split("-")[0]}","section":"money"}`;
+        const cut = range === "1-20";
+        return {
+          content: [
+            {
+              type: "text",
+              text: cut
+                ? `{"items":[${first},{"id":"1.2","section":"money","note":"EMI`
+                : `{"items":[${first}]}`,
+            },
+          ],
+          finishReason: {
+            unified: cut ? "length" : "stop",
+            raw: cut ? "length" : "stop",
+          },
+          usage: {
+            inputTokens: {
+              total: 10,
+              noCache: 10,
+              cacheRead: 0,
+              cacheWrite: 0,
+            },
+            outputTokens: { total: 100, text: 100, reasoning: 0 },
+          },
+          warnings: [],
+        };
+      },
+    });
+    vi.mocked(getModel).mockReturnValueOnce({
+      provider: "litellm",
+      modelName: "recursivesi/flint",
+      model,
+      fallbackModels: [],
+    } as never);
+
+    const result = await selectFrom({ candidates: makeCandidates(20) });
+
+    expect(asked).toEqual(["1-20", "1-10", "11-20"]);
+    expect(result.items.map((item) => item.id)).toEqual(["1.1", "1.11"]);
+    expect(result.uncheckedIds).toEqual([]);
+  });
+
   it("does not split a half that times out, and counts it as a failure", async () => {
     failTimedOut((asked) => asked === "1-20" || asked === "1-10");
 
@@ -506,7 +561,7 @@ describe("aiSelectReportItems", () => {
         size: 5,
         error: "AI_NoObjectGeneratedError",
         finishReason: "length",
-        outputTokens: 16_384,
+        outputTokens: 8192,
       },
     );
     expect(JSON.stringify(warn.mock.calls)).not.toContain("123456");
@@ -702,7 +757,7 @@ function failUnreadable(shouldFail: (range: string) => boolean) {
         message: "could not parse: OTP 123456",
         text: "OTP 123456",
         response: {} as never,
-        usage: { outputTokens: 16_384 } as never,
+        usage: { outputTokens: 8192 } as never,
         finishReason: "length",
       });
     }

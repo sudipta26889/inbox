@@ -5,25 +5,24 @@ import { z } from "zod";
 import type { AgentMemory } from "@/utils/ai/assistant/agent-context";
 import { formatInUserTimezone } from "@/utils/date";
 import { createGenerateObject, isTimeoutOrAbort } from "@/utils/llms";
+import { FLINT_OUTPUT_CAPS } from "@/utils/llms/flint-stream";
 import { getInteractiveModel, getModel } from "@/utils/llms/model";
 import type { EmailAccountWithAI } from "@/utils/llms/types";
 import type { Logger } from "@/utils/logger";
 import type { Candidate } from "@/utils/morning-report/candidates";
 import type { ReplyItem } from "@/utils/morning-report/reply-state";
 
+const LABEL = "Morning report - select items";
 const MAX_NOTE_CHARS = 160;
 const MAX_FIELD_CHARS = 200;
 const MAX_MEMORIES = 30;
 const MAX_MEMORY_CHARS = 300;
 // ponytail: fixed line count, meant to keep one Flint call under the 900 s wait
-// and the 16,384-token output cap. Not measured: Flint's thinking has not shrunk
+// and its output cap (FLINT_OUTPUT_CAPS). Not measured: Flint's thinking has not shrunk
 // much with fewer lines before.
 const MAX_CANDIDATES_PER_CALL = 20;
 // An unreadable batch longer than this is asked again as two halves.
 const MIN_LINES_TO_SPLIT = 5;
-// ponytail: Flint's thinking on this prompt alone runs 5-8k tokens, which fills
-// the default Flint cap and leaves no answer. Raise again if "length" returns.
-const MAX_OUTPUT_TOKENS = 16_384;
 // A late report is worth less than a partly sorted one: on a jammed model the
 // queue waits and timeouts add up to hours. Counted from the first batch.
 const SELECTION_DEADLINE_MS = 45 * 60 * 1000;
@@ -119,7 +118,7 @@ ${
   const modelOptions = getModel(emailAccount.user);
   const generateObject = createGenerateObject({
     emailAccount,
-    label: "Morning report - select items",
+    label: LABEL,
     modelOptions,
     // Email text is untrusted; upstream's hardening appends the <security>
     // block the fork wrote into this prompt by hand.
@@ -178,7 +177,7 @@ ${threads.map((item) => formatReplyLine(item, timeZone)).join("\n") || "(none)"}
           instructions: system,
           prompt,
           schema: selectionSchema,
-          maxOutputTokens: MAX_OUTPUT_TOKENS,
+          maxOutputTokens: FLINT_OUTPUT_CAPS[LABEL],
           abortSignal: deadline.signal,
         });
         items.push(...result.object.items);
