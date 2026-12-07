@@ -88,8 +88,11 @@ ${getEmailListPrompt({ messages, messageMaxLength: 1000, maxMessages: 5 })}
     });
   }
 
+  // Half a summary must not reach the draft as if it were the findings.
+  const isCutOff = result.finishReason === "length";
+
   return {
-    response: hasNoRelevantInfo ? null : result.text,
+    response: hasNoRelevantInfo || isCutOff ? null : result.text,
     getToolCalls: () => {
       // Extract tool calls and results from all steps
       const allToolCallsWithResults = result.steps.flatMap((step) =>

@@ -598,14 +598,23 @@ export function createGenerateObject({
           })
         : undefined;
 
-      const request = {
-        repairText: async ({ text }: { text: string }) => {
+      // A caller's own repair replaces the generic one.
+      const repairText =
+        options.repairText ??
+        (async ({ text }: { text: string }) => {
           logger.info("Repairing text", { label });
           const repairResult = repairObjectText(text, label);
           latestRepairAttempt = repairResult.attempt;
           return repairResult.text;
-        },
+        });
+      let brokenText: string | undefined;
+
+      const request = {
         ...protectedOptions,
+        repairText: async (repairOptions: Parameters<typeof repairText>[0]) => {
+          brokenText = repairOptions.text;
+          return repairText(repairOptions);
+        },
         ...commonOptions,
         ...getFlintOutputCap(
           candidate.modelName,
@@ -643,6 +652,17 @@ export function createGenerateObject({
               ...queueOptions,
             }),
         });
+        // Repair closes the brackets of a truncated answer, which would pass off
+        // part of a list or of a draft as the whole of it.
+        if (result.finishReason === "length" && brokenText !== undefined) {
+          throw new NoObjectGeneratedError({
+            message: "No object generated: the answer was cut off by length.",
+            text: brokenText,
+            response: result.response,
+            usage: result.usage,
+            finishReason: result.finishReason,
+          });
+        }
       } catch (error) {
         if (
           NoObjectGeneratedError.isInstance(error) &&
