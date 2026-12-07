@@ -56,6 +56,7 @@ describe("pushDailyDigestToRemoteAgents", () => {
     accounts: [{ emailAccountId: "a", email: "me@example.com" }],
     readEmailAccountIds: ["a"],
     failures: [],
+    uncheckedCount: 0,
   } satisfies DailyDigest;
 
   it("says why a push failed, without the digest, and keeps the counts", async () => {
@@ -86,6 +87,23 @@ describe("pushDailyDigestToRemoteAgents", () => {
       },
     );
     expect(JSON.stringify(warn.mock.calls)).not.toContain("Card statement");
+  });
+
+  // The remote agent runs its whole turn before it answers.
+  it("waits 30 minutes for a remote agent to answer", async () => {
+    vi.mocked(getRemoteAgentUrls).mockReturnValue(["http://agent-one.test"]);
+    vi.mocked(resolveA2aEndpoint).mockResolvedValue(
+      "http://agent-one.test/a2a",
+    );
+    vi.mocked(sendA2aMessage).mockResolvedValue({});
+
+    await pushDailyDigestToRemoteAgents({ digest, logger: createTestLogger() });
+
+    expect(sendA2aMessage).toHaveBeenCalledWith(
+      "http://agent-one.test/a2a",
+      expect.anything(),
+      { timeoutMs: 30 * 60 * 1000 },
+    );
   });
 
   it("cuts a long message", async () => {

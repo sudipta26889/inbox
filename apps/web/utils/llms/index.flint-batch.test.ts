@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FLINT_MAX_WAIT_MS } from "./flint-stream";
+import { FLINT_MAX_WAIT_MS, FlintBusyError } from "./flint-stream";
 
 const { mockGenerateObject, mockGenerateText, mockShouldForceNanoModel } =
   vi.hoisted(() => ({
@@ -187,6 +187,25 @@ describe("Flint batch harness in createGenerateObject / createGenerateText", () 
     await first;
     await expect(generateObject(objectArgs)).resolves.toBeDefined();
     expect(mockGenerateObject).toHaveBeenCalledTimes(2);
+  });
+
+  it("rethrows a busy Flint to the caller even when a fallback exists", async () => {
+    mockGenerateObject.mockReset().mockRejectedValue(new FlintBusyError());
+    const { createGenerateObject } = await import("./index");
+    const generateObject = createGenerateObject({
+      emailAccount,
+      label: "test",
+      modelOptions: {
+        ...(modelOptions({ modelName: FLINT }) as object),
+        fallbackModels: [
+          { provider: "litellm", modelName: "gpt-oss-20b", model: {} },
+        ],
+      } as never,
+      promptHardening: { trust: "untrusted", level: "full" },
+    });
+
+    await expect(generateObject(objectArgs)).rejects.toThrow(FlintBusyError);
+    expect(mockGenerateObject).toHaveBeenCalledOnce();
   });
 
   it("frees the slot when the model call throws", async () => {

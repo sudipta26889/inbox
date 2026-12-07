@@ -33,6 +33,8 @@ export type MorningReport = {
   accounts: { emailAccountId: string; email: string }[];
   failures: { emailAccountId: string; email: string; error: string }[];
   readEmailAccountIds: string[];
+  /** Emails and threads the model never saw. */
+  uncheckedCount: number;
 };
 
 export async function buildMorningReport({
@@ -200,6 +202,7 @@ export async function buildMorningReport({
     })),
     failures,
     readEmailAccountIds: reads.map((read) => read.emailAccountId),
+    uncheckedCount: uncheckedIds.length,
   };
 }
 

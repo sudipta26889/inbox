@@ -20,6 +20,12 @@ vi.mock("@/env", () => ({
 const mockFetch = vi.fn();
 vi.stubGlobal("fetch", mockFetch);
 
+const { mockUndiciFetch, mockAgent } = vi.hoisted(() => ({
+  mockUndiciFetch: vi.fn(),
+  mockAgent: vi.fn(),
+}));
+vi.mock("undici", () => ({ Agent: mockAgent, fetch: mockUndiciFetch }));
+
 describe("fetchAgentCard", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -276,6 +282,45 @@ describe("sendA2aMessage", () => {
     });
 
     expect(result.error).toEqual({ code: -1, message: "timeout" });
+  });
+
+  it("gives up after 120 seconds by default", async () => {
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    mockFetch.mockResolvedValue({
+      json: () => Promise.resolve({ result: {} }),
+    });
+
+    await sendA2aMessage("http://agent.local/a2a", { text: "hello" });
+
+    expect(timeout).toHaveBeenCalledWith(120_000);
+    expect(mockUndiciFetch).not.toHaveBeenCalled();
+    timeout.mockRestore();
+  });
+
+  // fetch has its own 300 s header wait, which a longer signal does not lift.
+  it("lifts the transport's own waits for a longer timeout", async () => {
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    mockUndiciFetch.mockResolvedValue({
+      json: () => Promise.resolve({ result: { id: "task-1" } }),
+    });
+
+    const result = await sendA2aMessage(
+      "http://agent.local/a2a",
+      { text: "hello" },
+      { timeoutMs: 1_800_000 },
+    );
+
+    expect(result.taskId).toBe("task-1");
+    expect(timeout).toHaveBeenCalledWith(1_800_000);
+    expect(mockAgent).toHaveBeenCalledWith({
+      headersTimeout: 1_800_000,
+      bodyTimeout: 1_800_000,
+    });
+    expect(mockUndiciFetch.mock.calls[0][1].dispatcher).toBeInstanceOf(
+      mockAgent,
+    );
+    expect(mockFetch).not.toHaveBeenCalled();
+    timeout.mockRestore();
   });
 
   it("uses provided contextId", async () => {

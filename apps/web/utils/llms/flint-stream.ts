@@ -45,12 +45,18 @@ export async function withFlintStream<T>({
   interactive,
   label,
   logger,
+  abortSignal,
+  maxWaitMs = FLINT_MAX_WAIT_MS,
   run,
 }: {
   modelName: string;
   interactive?: boolean;
   label: string;
   logger: Logger;
+  /** The caller's own give-up signal: it also ends the wait for a turn. */
+  abortSignal?: AbortSignal;
+  /** How long to wait for a turn before `FlintBusyError`. */
+  maxWaitMs?: number;
   /** `callOptions` must be spread into the model call. */
   run: (callOptions: { maxRetries?: number }) => Promise<T>;
 }): Promise<T> {
@@ -60,7 +66,7 @@ export async function withFlintStream<T>({
   const waitController = new AbortController();
   const waitTimer = setTimeout(
     () => waitController.abort(new FlintBusyError()),
-    FLINT_MAX_WAIT_MS,
+    maxWaitMs,
   );
 
   try {
@@ -89,7 +95,11 @@ export async function withFlintStream<T>({
           });
         }
       },
-      { signal: waitController.signal },
+      {
+        signal: abortSignal
+          ? AbortSignal.any([waitController.signal, abortSignal])
+          : waitController.signal,
+      },
     )) as T;
   } catch (error) {
     if (error instanceof FlintBusyError) {

@@ -1,9 +1,30 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import prisma from "@/utils/__mocks__/prisma";
-import { buildDailyDigest, getLocalHour } from "@/utils/a2a/daily-digest";
-import { alertDigestFailure } from "@/utils/a2a/digest-report";
+import {
+  buildDailyDigest,
+  getLocalHour,
+  pushDailyDigestToRemoteAgents,
+} from "@/utils/a2a/daily-digest";
+import {
+  alertDigestFailure,
+  findOwnerMessagingChannel,
+  recordDigestRun,
+} from "@/utils/a2a/digest-report";
+import { markReportSent } from "@/utils/morning-report/build";
+import { publishDigest } from "@/utils/mqtt/events";
 import { redis } from "@/utils/redis";
+
+const { logger } = vi.hoisted(() => {
+  const logger = {
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+    trace: vi.fn(),
+    with: () => logger,
+  };
+  return { logger };
+});
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/utils/prisma");
@@ -32,7 +53,7 @@ vi.mock("@/utils/middleware", async () => {
   const { createWithErrorTestMiddleware } = await vi.importActual<
     typeof import("@/__tests__/helpers")
   >("@/__tests__/helpers");
-  return createWithErrorTestMiddleware();
+  return createWithErrorTestMiddleware({ logger: logger as never });
 });
 
 import { GET } from "./route";
@@ -103,6 +124,46 @@ describe("a2a-digest cron route", () => {
       await runCron();
 
       expect(buildDailyDigest).not.toHaveBeenCalled();
+    });
+
+    it("logs how much mail the sent report left unchecked", async () => {
+      vi.mocked(getLocalHour).mockReturnValue(9);
+      vi.mocked(buildDailyDigest).mockResolvedValue({
+        readEmailAccountIds: [],
+        failures: [],
+        uncheckedCount: 7,
+      } as never);
+      vi.mocked(findOwnerMessagingChannel).mockResolvedValue({} as never);
+
+      await runCron();
+
+      expect(logger.info).toHaveBeenCalledWith("Sent morning report", {
+        date: "2026-11-16",
+        failures: 0,
+        unchecked: 7,
+      });
+    });
+
+    // A slow remote agent must not hold up anything else.
+    it("pushes to remote agents only after the run is recorded", async () => {
+      vi.mocked(getLocalHour).mockReturnValue(9);
+      vi.mocked(buildDailyDigest).mockResolvedValue({
+        readEmailAccountIds: ["a"],
+        failures: [],
+        uncheckedCount: 0,
+      } as never);
+      vi.mocked(findOwnerMessagingChannel).mockResolvedValue({} as never);
+      vi.mocked(publishDigest).mockResolvedValue(undefined as never);
+
+      await runCron();
+
+      const pushedAt = vi.mocked(pushDailyDigestToRemoteAgents).mock
+        .invocationCallOrder[0];
+      for (const earlier of [markReportSent, publishDigest, recordDigestRun]) {
+        expect(vi.mocked(earlier).mock.invocationCallOrder[0]).toBeLessThan(
+          pushedAt,
+        );
+      }
     });
 
     it("retries after a failure but alerts only once a day", async () => {

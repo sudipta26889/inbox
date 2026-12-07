@@ -21,6 +21,7 @@ vi.mock("@/utils/llms/model-usage-guard", () => ({
   shouldForceNanoModel: vi.fn().mockResolvedValue({ shouldForce: false }),
 }));
 vi.mock("@/utils/llms/model", () => ({
+  getInteractiveModel: vi.fn(),
   getModel: vi.fn(() => ({
     provider: "openai",
     modelName: "test-model",
@@ -152,5 +153,6 @@ describe("buildMorningReport", () => {
     expect(report.text).toContain("AI sorting was unavailable");
     expect(report.text).toContain("• Bank — Card statement [gmail]");
     expect(report.readEmailAccountIds).toEqual(["a"]);
+    expect(report.uncheckedCount).toBe(1);
   });
 });
