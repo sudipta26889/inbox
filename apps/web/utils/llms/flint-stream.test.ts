@@ -5,6 +5,7 @@ import {
   FLINT_MAX_WAIT_MS,
   FLINT_MODEL_NAME,
   FlintBusyError,
+  isFlintModel,
   withFlintStream,
 } from "./flint-stream";
 
@@ -32,6 +33,10 @@ describe("withFlintStream", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  it("still treats the old model alias as Flint", () => {
+    expect(isFlintModel("recursivesi/flint")).toBe(true);
   });
 
   it("runs two concurrent calls one after the other", async () => {

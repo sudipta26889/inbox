@@ -1728,7 +1728,7 @@ export const MCP_TOOLS: Record<string, McpToolDefinition> = {
         aiModel: {
           type: "string",
           description:
-            "Model name as the LiteLLM gateway knows it, e.g. 'recursivesi/flint'. Use '' when aiProvider is 'DEFAULT'.",
+            "Model name as the LiteLLM gateway knows it, e.g. 'local/main'. Use '' when aiProvider is 'DEFAULT'.",
         },
       },
       required: ["aiProvider", "aiModel"],

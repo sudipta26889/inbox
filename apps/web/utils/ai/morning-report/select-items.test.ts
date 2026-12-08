@@ -507,7 +507,7 @@ describe("aiSelectReportItems", () => {
     });
     vi.mocked(getModel).mockReturnValueOnce({
       provider: "litellm",
-      modelName: "recursivesi/flint",
+      modelName: "local/main",
       model,
       fallbackModels: [],
     } as never);
@@ -603,7 +603,7 @@ describe("aiSelectReportItems", () => {
     vi.mocked(getModel).mockReturnValueOnce(flintModel([]));
     let release!: () => void;
     const otherCall = withFlintStream({
-      modelName: "recursivesi/flint",
+      modelName: "local/main",
       label: "other",
       logger: createTestLogger(),
       run: () =>
@@ -710,7 +710,7 @@ function selectFrom({
 function flintModel(fallbackModels: unknown[]) {
   return {
     provider: "litellm",
-    modelName: "recursivesi/flint",
+    modelName: "local/main",
     model: { modelId: "primary" },
     fallbackModels,
   } as never;

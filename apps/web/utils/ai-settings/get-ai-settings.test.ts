@@ -24,13 +24,13 @@ describe("getAiSettings", () => {
   it("returns the configured provider and model", async () => {
     prisma.user.findUnique.mockResolvedValue({
       aiProvider: Provider.LITELLM,
-      aiModel: "recursivesi/flint",
+      aiModel: "local/main",
     } as never);
 
     const result = await getAiSettings({ userId: "user_2" });
 
     expect(result.aiProvider).toBe(Provider.LITELLM);
-    expect(result.aiModel).toBe("recursivesi/flint");
+    expect(result.aiModel).toBe("local/main");
   });
 
   it("never returns aiApiKey, even when one is stored", async () => {

@@ -1,7 +1,9 @@
 import PQueue from "p-queue";
 import type { Logger } from "@/utils/logger";
 
-export const FLINT_MODEL_NAME = "recursivesi/flint";
+// The "Flint" names in this code mean the local model behind this gateway alias,
+// whichever model that currently is.
+export const FLINT_MODEL_NAME = "local/main";
 // Reasoning counts against the cap; a smaller one makes Flint answer empty.
 export const FLINT_MAX_OUTPUT_TOKENS = 8192;
 // Per-call caps by label, for calls that need other than the default. A cap also
@@ -41,7 +43,8 @@ export class FlintBusyError extends Error {
 }
 
 export function isFlintModel(modelName: string) {
-  return modelName === FLINT_MODEL_NAME;
+  // The old alias may still be set in the Env or a saved setting.
+  return [FLINT_MODEL_NAME, "recursivesi/flint"].includes(modelName);
 }
 
 /**

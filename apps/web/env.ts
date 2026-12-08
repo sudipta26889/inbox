@@ -197,11 +197,11 @@ const parsedEnv = createEnv({
       (value) => (value === "" ? undefined : value),
       z.string().url().default("https://taskpilot-api.sudiptadhara.in"),
     ),
-    TASKPILOT_DECIDER_MODEL: z.string().default("recursivesi/flint"),
+    TASKPILOT_DECIDER_MODEL: z.string().default("local/main"),
     // Used when the primary model times out (cold GPU). Should be a fast,
     // reliable non-reasoning model.
     TASKPILOT_DECIDER_FALLBACK_MODEL: z.string().optional(),
-    TASKPILOT_FIELDS_MODEL: z.string().default("recursivesi/flint"),
+    TASKPILOT_FIELDS_MODEL: z.string().default("local/main"),
     TASKPILOT_DECIDER_REASONING_EFFORT: z
       .enum(["low", "medium", "high"])
       .default("medium"),

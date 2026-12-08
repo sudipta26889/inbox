@@ -1,5 +1,7 @@
 # Local models for personal data
 
+Since 2026-12-08 the model name is `local/main` (recursivesi/flint is the old alias).
+
 Status: draft v2, 2026-11-19. Policy: every model call that
 carries personal data uses `recursivesi/flint` (chat) and
 `local/decision` (decisions) through the self-hosted LiteLLM gateway, in dev and production, with no cloud fallback.
