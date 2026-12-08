@@ -1,5 +1,7 @@
 # Flint as a batch model
 
+Since 2026-12-08 the model name is `local/main` (recursivesi/flint is the old alias).
+
 Status: draft v2, 2026-11-23 (revised after a Goldfish review). Follows `docs/designs/local-models-personal-data.md`.
 
 ## Why

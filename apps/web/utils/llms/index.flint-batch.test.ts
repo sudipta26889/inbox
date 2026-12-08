@@ -65,7 +65,7 @@ vi.mock("@/utils/posthog", () => ({
   isPosthogLlmEvalApproved: vi.fn(() => false),
 }));
 
-const FLINT = "recursivesi/flint";
+const FLINT = "local/main";
 const objectArgs = {
   instructions: "Return JSON.",
   prompt: "Return JSON.",

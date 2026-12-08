@@ -56,7 +56,7 @@ function generate(
 ) {
   const modelOptions = {
     provider: "litellm",
-    modelName: "recursivesi/flint",
+    modelName: "local/main",
     model,
     fallbackModels: [],
     hasUserApiKey: false,

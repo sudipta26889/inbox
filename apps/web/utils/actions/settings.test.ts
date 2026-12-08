@@ -102,7 +102,7 @@ describe("updateAiSettingsAction", () => {
 
     const result = await updateAiSettingsAction({
       aiProvider: Provider.LITELLM,
-      aiModel: "recursivesi/flint",
+      aiModel: "local/main",
       aiApiKey: "bad-api-key",
     });
 
@@ -117,7 +117,7 @@ describe("updateAiSettingsAction", () => {
 
     const result = await updateAiSettingsAction({
       aiProvider: Provider.LITELLM,
-      aiModel: "recursivesi/flint",
+      aiModel: "local/main",
       aiApiKey: "new-api-key",
     });
 
@@ -128,14 +128,14 @@ describe("updateAiSettingsAction", () => {
   it("checks the model with the stored key when the form leaves it blank", async () => {
     await updateAiSettingsAction({
       aiProvider: Provider.LITELLM,
-      aiModel: "recursivesi/flint",
+      aiModel: "local/main",
       aiApiKey: undefined,
     });
 
     expect(getModel).toHaveBeenCalledWith(
       {
         aiProvider: Provider.LITELLM,
-        aiModel: "recursivesi/flint",
+        aiModel: "local/main",
         aiApiKey: "stored-api-key",
       },
       "default",
@@ -157,7 +157,7 @@ describe("updateAiSettingsAction", () => {
   it("keeps the stored API key when the provider is unchanged and the form leaves it blank", async () => {
     await updateAiSettingsAction({
       aiProvider: Provider.LITELLM,
-      aiModel: "recursivesi/flint",
+      aiModel: "local/main",
       aiApiKey: undefined,
     });
 
@@ -165,7 +165,7 @@ describe("updateAiSettingsAction", () => {
       where: { id: "user-1" },
       data: {
         aiProvider: Provider.LITELLM,
-        aiModel: "recursivesi/flint",
+        aiModel: "local/main",
         aiApiKey: "stored-api-key",
       },
     });
@@ -180,7 +180,7 @@ describe("updateAiSettingsAction", () => {
 
     const result = await updateAiSettingsAction({
       aiProvider: Provider.LITELLM,
-      aiModel: "recursivesi/flint",
+      aiModel: "local/main",
       aiApiKey: undefined,
     });
 
@@ -189,7 +189,7 @@ describe("updateAiSettingsAction", () => {
       where: { id: "user-1" },
       data: {
         aiProvider: Provider.LITELLM,
-        aiModel: "recursivesi/flint",
+        aiModel: "local/main",
         aiApiKey: null,
       },
     });
@@ -211,7 +211,7 @@ describe("updateAiSettingsAction", () => {
 
     const result = await updateAiSettingsAction({
       aiProvider: Provider.LITELLM,
-      aiModel: "recursivesi/flint",
+      aiModel: "local/main",
       aiApiKey: "new-api-key",
     });
 

@@ -19,7 +19,7 @@ describe("admin_ai_get_settings", () => {
   it("returns current provider, model, and allowed-providers list", async () => {
     prisma.user.findUnique.mockResolvedValue({
       aiProvider: Provider.LITELLM,
-      aiModel: "recursivesi/flint",
+      aiModel: "local/main",
     } as never);
 
     const res = await adminAiGetSettings(ctx("user_1"), {});
@@ -27,7 +27,7 @@ describe("admin_ai_get_settings", () => {
     expect(res.ok).toBe(true);
     if (res.ok && res.data) {
       expect(res.data.aiProvider).toBe(Provider.LITELLM);
-      expect(res.data.aiModel).toBe("recursivesi/flint");
+      expect(res.data.aiModel).toBe("local/main");
       expect(res.data.allowedProviders).toContain(Provider.LITELLM);
       expect(
         res.data.providerOptions.find(
@@ -83,13 +83,13 @@ describe("admin_ai_update_model", () => {
 
     const res = await adminAiUpdateModel(ctx("user_1"), {
       aiProvider: Provider.LITELLM,
-      aiModel: "recursivesi/flint",
+      aiModel: "local/main",
     });
 
     expect(res.ok).toBe(true);
     if (res.ok && res.data) {
       expect(res.data.aiProvider).toBe(Provider.LITELLM);
-      expect(res.data.aiModel).toBe("recursivesi/flint");
+      expect(res.data.aiModel).toBe("local/main");
     }
 
     const call = prisma.user.updateMany.mock.calls[0]?.[0] as {
@@ -97,7 +97,7 @@ describe("admin_ai_update_model", () => {
     };
     expect(call.data).toEqual({
       aiProvider: Provider.LITELLM,
-      aiModel: "recursivesi/flint",
+      aiModel: "local/main",
     });
     expect(call.data).not.toHaveProperty("aiApiKey");
   });
@@ -113,7 +113,7 @@ describe("admin_ai_update_model", () => {
   ])("rejects payload containing %s with VALIDATION_ERROR + reason=api_key_field_rejected", async (field, value) => {
     const res = await adminAiUpdateModel(ctx("user_1"), {
       aiProvider: Provider.LITELLM,
-      aiModel: "recursivesi/flint",
+      aiModel: "local/main",
       [field]: value,
     });
 
@@ -184,7 +184,7 @@ describe("admin_ai_update_model", () => {
 
     const res = await adminAiUpdateModel(ctx("user_gone"), {
       aiProvider: Provider.LITELLM,
-      aiModel: "recursivesi/flint",
+      aiModel: "local/main",
     });
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.error.code).toBe("NOT_FOUND");

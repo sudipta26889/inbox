@@ -146,7 +146,7 @@ describe("LLM use cases", () => {
     const flintUser = (aiApiKey: string | null = null) =>
       defaultUserAi({
         aiProvider: Provider.LITELLM,
-        aiModel: "recursivesi/flint",
+        aiModel: "local/main",
         aiApiKey,
       });
 
@@ -220,14 +220,14 @@ describe("LLM use cases", () => {
     )("%s stays on the saved Flint model and is not interactive", (useCase) => {
       const model = getModelForUseCase(flintUser(), useCase);
 
-      expect(model.modelName).toBe("recursivesi/flint");
+      expect(model.modelName).toBe("local/main");
       expect(model.interactive).toBeFalsy();
     });
 
     it("a direct getModel caller stays on Flint", () => {
       const model = getModel(flintUser(), "economy");
 
-      expect(model.modelName).toBe("recursivesi/flint");
+      expect(model.modelName).toBe("local/main");
       expect(model.interactive).toBeFalsy();
     });
   });

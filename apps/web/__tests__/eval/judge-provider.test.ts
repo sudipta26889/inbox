@@ -32,12 +32,12 @@ describe("getEvalJudgeUserAi", () => {
 
   it("uses the LiteLLM key when the judge runs through LiteLLM", () => {
     vi.stubEnv("EVAL_JUDGE_PROVIDER", "litellm");
-    vi.stubEnv("EVAL_JUDGE_MODEL", "recursivesi/flint");
+    vi.stubEnv("EVAL_JUDGE_MODEL", "local/main");
     vi.stubEnv("LLM_API_KEY", "test-key");
 
     expect(getEvalJudgeUserAi()).toEqual({
       aiProvider: "litellm",
-      aiModel: "recursivesi/flint",
+      aiModel: "local/main",
       aiApiKey: "test-key",
     });
   });

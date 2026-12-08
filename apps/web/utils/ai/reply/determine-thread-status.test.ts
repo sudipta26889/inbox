@@ -129,7 +129,7 @@ describe("determineThreadStatusWithLlm", () => {
     const emailAccount = getEmailAccount();
     emailAccount.user = {
       aiProvider: "litellm",
-      aiModel: "recursivesi/flint",
+      aiModel: "local/main",
       aiApiKey: null,
     };
 

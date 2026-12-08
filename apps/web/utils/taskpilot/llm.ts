@@ -1,4 +1,5 @@
 import { env } from "@/env";
+import { isFlintModel } from "@/utils/llms/flint-stream";
 import { createScopedLogger } from "@/utils/logger";
 import type { z } from "zod";
 
@@ -176,7 +177,7 @@ async function callOnce<T>(
         max_tokens: input.maxTokens,
         // At temperature 0 Flint can loop in its reasoning and return nothing;
         // these are the model card's sampling values.
-        ...(isFlint(input.model)
+        ...(isFlintModel(input.model)
           ? { temperature: 1.0, top_p: 0.95 }
           : { temperature: 0 }),
         ...(modelSupportsReasoning(input.model)
@@ -234,10 +235,6 @@ async function callOnce<T>(
   } finally {
     clearTimeout(timer);
   }
-}
-
-function isFlint(model: string): boolean {
-  return model === "recursivesi/flint";
 }
 
 function stripThink(content: string): string {

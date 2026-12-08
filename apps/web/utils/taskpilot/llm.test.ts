@@ -166,7 +166,7 @@ describe("callDecider", () => {
       }),
     );
 
-    await callDecider({ ...callInput, model: "recursivesi/flint" });
+    await callDecider({ ...callInput, model: "local/main" });
 
     expect(sentBody(0)).toMatchObject({ temperature: 1.0, top_p: 0.95 });
   });
@@ -180,7 +180,7 @@ describe("callDecider", () => {
       .mockResolvedValueOnce(emptyLength())
       .mockResolvedValueOnce(emptyLength());
 
-    const r = await callDecider({ ...callInput, model: "recursivesi/flint" });
+    const r = await callDecider({ ...callInput, model: "local/main" });
 
     expect(r.parsed).toBeNull();
     expect(r.errorMsg).toMatch(/timeout|length/i);

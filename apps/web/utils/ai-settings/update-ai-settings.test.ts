@@ -12,11 +12,11 @@ describe("updateAiSettings", () => {
 
     const result = await updateAiSettings(
       { userId: "user_1" },
-      { aiProvider: Provider.LITELLM, aiModel: "recursivesi/flint" },
+      { aiProvider: Provider.LITELLM, aiModel: "local/main" },
     );
 
     expect(result.aiProvider).toBe(Provider.LITELLM);
-    expect(result.aiModel).toBe("recursivesi/flint");
+    expect(result.aiModel).toBe("local/main");
 
     const call = prisma.user.updateMany.mock.calls[0]?.[0] as {
       where: { id: string };
@@ -25,7 +25,7 @@ describe("updateAiSettings", () => {
     expect(call.where).toEqual({ id: "user_1" });
     expect(call.data).toEqual({
       aiProvider: Provider.LITELLM,
-      aiModel: "recursivesi/flint",
+      aiModel: "local/main",
     });
   });
 
@@ -67,7 +67,7 @@ describe("updateAiSettings", () => {
 
     await updateAiSettings(
       { userId: "user_1" },
-      { aiProvider: Provider.LITELLM, aiModel: "recursivesi/flint" },
+      { aiProvider: Provider.LITELLM, aiModel: "local/main" },
     );
 
     const call = prisma.user.updateMany.mock.calls[0]?.[0] as {
@@ -106,7 +106,7 @@ describe("updateAiSettings", () => {
     await expect(
       updateAiSettings(
         { userId: "missing_user" },
-        { aiProvider: Provider.LITELLM, aiModel: "recursivesi/flint" },
+        { aiProvider: Provider.LITELLM, aiModel: "local/main" },
       ),
     ).rejects.toBeInstanceOf(NotFoundError);
   });
