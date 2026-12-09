@@ -24,6 +24,7 @@ import {
   getCliProviderDefaultModel,
   isCliProvider,
 } from "./cli-provider";
+import { FLINT_MODEL_NAME } from "./flint-stream";
 
 const DEFAULT_GOOGLE_THINKING_BUDGET = 128;
 const REASONING_EFFORT_BY_MODEL_TYPE = {
@@ -70,7 +71,7 @@ export type SelectModel = ResolvedModel & {
   interactive?: boolean;
 };
 
-const DEFAULT_INTERACTIVE_LLM = "litellm:gpt-oss-20b";
+const DEFAULT_INTERACTIVE_LLM = `litellm:${FLINT_MODEL_NAME}`;
 
 type AiGatewayProviderOptions = {
   google?: GoogleLanguageModelOptions;
