@@ -145,7 +145,7 @@ describe("determineThreadStatusWithLlm", () => {
         label: "Determine thread status",
         modelOptions: expect.objectContaining({
           provider: "litellm",
-          modelName: "gpt-oss-20b",
+          modelName: "local/main",
           interactive: true,
         }),
       }),
