@@ -180,12 +180,12 @@ describe("LLM use cases", () => {
 
     it.each(
       interactiveUseCases,
-    )("%s leaves Flint for gpt-oss-20b, with or without a saved key", (useCase) => {
+    )("%s runs on local/main as interactive, with or without a saved key", (useCase) => {
       for (const userAi of [flintUser(), flintUser("sk-user-key")]) {
         const model = getModelForUseCase(userAi, useCase);
 
         expect(model.provider).toBe(Provider.LITELLM);
-        expect(model.modelName).toBe("gpt-oss-20b");
+        expect(model.modelName).toBe("local/main");
         expect(model.interactive).toBe(true);
         expect(model.fallbackModels).toEqual([]);
       }
@@ -207,7 +207,7 @@ describe("LLM use cases", () => {
       try {
         expect(
           getModelForUseCase(flintUser(), LlmUseCase.AssistantChat).modelName,
-        ).toBe("gpt-oss-20b");
+        ).toBe("local/main");
       } finally {
         env.INTERACTIVE_LLMS = undefined;
       }
