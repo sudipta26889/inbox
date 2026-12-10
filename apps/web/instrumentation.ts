@@ -31,6 +31,9 @@ export async function register() {
     await import("@/utils/mqtt/client")
       .then(({ connectMqtt }) => connectMqtt())
       .catch(() => {});
+
+    // shortcut: diagnostic for the gpt-oss-20b caller hunt (Dec 2026); remove once found.
+    await installUnexpectedModelGuard().catch(() => {});
   }
 
   // This is your Sentry.init call from `sentry.edge.config.js|ts`
@@ -49,3 +52,22 @@ export async function register() {
 }
 
 export const onRequestError = Sentry.captureRequestError;
+
+const GUARD_INSTALLED = Symbol.for("inbox.unexpectedModelGuard");
+
+async function installUnexpectedModelGuard() {
+  const globals = globalThis as typeof globalThis & {
+    [GUARD_INSTALLED]?: boolean;
+  };
+  if (globals[GUARD_INSTALLED]) return;
+  const [{ wrapFetchWithUnexpectedModelGuard }, { createScopedLogger }] =
+    await Promise.all([
+      import("@/utils/llms/unexpected-model-guard"),
+      import("@/utils/logger"),
+    ]);
+  globalThis.fetch = wrapFetchWithUnexpectedModelGuard(
+    globalThis.fetch,
+    createScopedLogger("llm-guard"),
+  );
+  globals[GUARD_INSTALLED] = true;
+}
