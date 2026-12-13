@@ -172,7 +172,7 @@ export const MCP_TOOLS: Record<string, McpToolDefinition> = {
   send_email: {
     name: "send_email",
     description:
-      "Send a new email from one of your configured email accounts. Supports plain text and HTML content. IMPORTANT: You must use the exact email address from one of your linked accounts (check with list_email_accounts tool). The 'from' parameter must match exactly.",
+      "Send a new email from one of your configured email accounts. Supports plain text and HTML content. IMPORTANT: 'from' must be a linked account or a verified Gmail send-as alias of one (check with list_email_accounts).",
     inputSchema: {
       type: "object",
       properties: {
@@ -192,7 +192,7 @@ export const MCP_TOOLS: Record<string, McpToolDefinition> = {
         from: {
           type: "string",
           description:
-            "Sender email address (REQUIRED when you have multiple accounts). MUST be one of your configured account emails. Use list_email_accounts tool to see available emails. Example: 'admin@sudiptadhara.in' or 'sudiptai26.889@gmail.com'. If the email doesn't match any configured account, the send will fail.",
+            "Sender email address (REQUIRED when you have multiple accounts). MUST be one of your configured account emails or a verified Gmail send-as alias of one. Use list_email_accounts tool to see available addresses. Example: 'admin@sudiptadhara.in' or 'sudiptai26.889@gmail.com'. If the address matches neither, the send will fail.",
         },
         cc: {
           type: "array",
@@ -217,7 +217,7 @@ export const MCP_TOOLS: Record<string, McpToolDefinition> = {
   create_draft: {
     name: "create_draft",
     description:
-      "Create an unsent draft email in one of your configured email accounts. Nothing is sent — a human opens the returned webUrl to review, edit and send it. Prefer this over send_email whenever a person should see the message before it goes out. Mirrors send_email's parameters. IMPORTANT: 'from' must exactly match one of your linked accounts (check with list_email_accounts).",
+      "Create an unsent draft email in one of your configured email accounts. Nothing is sent — a human opens the returned webUrl to review, edit and send it. Prefer this over send_email whenever a person should see the message before it goes out. Mirrors send_email's parameters. IMPORTANT: 'from' must be a linked account or a verified Gmail send-as alias of one (check with list_email_accounts).",
     inputSchema: {
       type: "object",
       properties: {
@@ -237,7 +237,7 @@ export const MCP_TOOLS: Record<string, McpToolDefinition> = {
         from: {
           type: "string",
           description:
-            "Sender email address (REQUIRED when you have multiple accounts). MUST be one of your configured account emails. Use list_email_accounts tool to see available emails.",
+            "Sender email address (REQUIRED when you have multiple accounts). MUST be one of your configured account emails or a verified Gmail send-as alias of one. Use list_email_accounts tool to see available addresses.",
         },
         cc: {
           type: "array",
@@ -338,7 +338,7 @@ export const MCP_TOOLS: Record<string, McpToolDefinition> = {
         from: {
           type: "string",
           description:
-            "Email account holding the draft (REQUIRED when you have multiple accounts).",
+            "Email account holding the draft (REQUIRED when you have multiple accounts). A verified Gmail send-as alias is also accepted and becomes the sender.",
         },
       },
       required: ["draftId"],

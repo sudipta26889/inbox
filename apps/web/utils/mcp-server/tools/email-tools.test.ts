@@ -7,6 +7,7 @@ import {
   getAttachmentLink,
   getDraftDetail,
   listDrafts,
+  listEmailAccounts,
   sendEmail,
   updateDraft,
 } from "./email-tools";
@@ -26,9 +27,11 @@ vi.mock("@/utils/redis/configured", () => ({
 const gmailMessagesGet = vi.fn();
 const gmailAttachmentsGet = vi.fn();
 const gmailMessagesModify = vi.fn();
+const gmailSendAsList = vi.fn();
 vi.mock("@/utils/gmail/client", () => ({
-  getGmailClientWithRefresh: vi.fn(async () => ({
+  getGmailClientWithRefresh: vi.fn(async ({ emailAccountId }) => ({
     users: {
+      settings: { sendAs: { list: () => gmailSendAsList(emailAccountId) } },
       messages: {
         get: gmailMessagesGet,
         modify: gmailMessagesModify,
@@ -502,6 +505,120 @@ describe("deleteDraft", () => {
 
     expect(providerDeleteDraft).not.toHaveBeenCalled();
     expect(result.success).toBe(false);
+  });
+});
+
+describe("send-as aliases", () => {
+  const accounts = [
+    { id: "account-broken", email: "old@gmail.com" },
+    { id: "account-default", email: "admin@example.com" },
+  ].map((account) => ({ ...account, account: { provider: "google" } }));
+  const message = { to: ["a@example.com"], subject: "Hi", body: "hello" };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    providerCreateDraft.mockResolvedValue({ id: "draft-1", threadId: "t-1" });
+    providerSendEmailWithHtml.mockResolvedValue({
+      messageId: "msg-1",
+      threadId: "t-1",
+    });
+    providerGetDraft.mockResolvedValue(null);
+    providerGetDrafts.mockResolvedValue([]);
+    prisma.emailAccount.findFirst.mockResolvedValue(null);
+    prisma.emailAccount.findMany.mockResolvedValue(accounts as never);
+    prisma.emailAccount.findUnique.mockResolvedValue(accounts[1] as never);
+    gmailSendAsList.mockImplementation(async (emailAccountId: string) => {
+      if (emailAccountId === "account-broken") throw new Error("revoked");
+      return {
+        data: {
+          sendAs: [
+            { sendAsEmail: "admin@example.com", isPrimary: true },
+            {
+              sendAsEmail: "Contact@Alias.com",
+              displayName: "Acme, Inc.",
+              verificationStatus: "accepted",
+            },
+            { sendAsEmail: "bare@alias.com" },
+            {
+              sendAsEmail: "pending@alias.com",
+              verificationStatus: "pending",
+            },
+          ],
+        },
+      };
+    });
+  });
+
+  it("drafts, updates and sends from an alias through its parent account", async () => {
+    const from = '"Acme, Inc." <Contact@Alias.com>';
+
+    await createDraft(context, { ...message, from: "contact@alias.com" });
+    await updateDraft(context, {
+      draftId: "draft-1",
+      from: "contact@alias.com",
+    });
+    await sendEmail(context, { ...message, from: "contact@alias.com" });
+
+    expect(createEmailProvider).toHaveBeenCalledWith(
+      expect.objectContaining({ emailAccountId: "account-default" }),
+    );
+    expect(providerCreateDraft).toHaveBeenCalledWith(
+      expect.objectContaining({ from }),
+    );
+    expect(providerUpdateDraft).toHaveBeenCalledWith(
+      "draft-1",
+      expect.objectContaining({ from }),
+    );
+    expect(providerSendEmailWithHtml).toHaveBeenCalledWith(
+      expect.objectContaining({ from }),
+    );
+  });
+
+  it("uses the bare alias when it has no display name", async () => {
+    await createDraft(context, { ...message, from: "bare@alias.com" });
+
+    expect(providerCreateDraft).toHaveBeenCalledWith(
+      expect.objectContaining({ from: "bare@alias.com" }),
+    );
+  });
+
+  it("lets draft reads pick the parent account by alias", async () => {
+    const result = await listDrafts(context, { from: "bare@alias.com" });
+
+    expect(result.account).toBe("admin@example.com");
+  });
+
+  it.each([
+    "pending@alias.com",
+    "nobody@alias.com",
+  ])("refuses %s with the account error", async (from) => {
+    await expect(createDraft(context, { ...message, from })).rejects.toThrow(
+      `Email account '${from}' not found. You must use one of your configured accounts: old@gmail.com, admin@example.com`,
+    );
+    expect(providerCreateDraft).not.toHaveBeenCalled();
+  });
+
+  it("makes no sendAs call for a linked account", async () => {
+    prisma.emailAccount.findFirst.mockResolvedValue({
+      id: "account-default",
+    } as never);
+
+    await createDraft(context, { ...message, from: "admin@example.com" });
+
+    expect(gmailSendAsList).not.toHaveBeenCalled();
+    expect(providerCreateDraft.mock.calls[0]![0]).not.toHaveProperty("from");
+  });
+
+  it("lists verified aliases, with none for a failing account", async () => {
+    const result = await listEmailAccounts(context, {});
+
+    expect(result.accounts.map((account) => account.aliases)).toEqual([
+      [],
+      [
+        { email: "Contact@Alias.com", displayName: "Acme, Inc." },
+        { email: "bare@alias.com", displayName: undefined },
+      ],
+    ]);
   });
 });
 

@@ -277,7 +277,11 @@ export function formatToolResponse(toolName: string, result: any): string {
             const defaultBadge = account.isDefault ? " **(default)**" : "";
             md += `${index + 1}. **${account.email}**${defaultBadge}\n`;
             md += `   - Provider: ${account.provider}\n`;
-            md += `   - ID: \`${account.id}\`\n\n`;
+            md += `   - ID: \`${account.id}\`\n`;
+            for (const alias of account.aliases ?? []) {
+              md += `   - Alias: ${alias.email}${alias.displayName ? ` (${alias.displayName})` : ""}\n`;
+            }
+            md += "\n";
           });
           return md;
         }
