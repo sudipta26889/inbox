@@ -102,7 +102,47 @@ export const MCP_TOOLS: Record<string, McpToolDefinition> = {
   get_attachment: {
     name: "get_attachment",
     description:
-      "Download the raw bytes of one email attachment (Gmail accounts only), e.g. a password-protected PDF that get_email could not parse. Read-only: the message is never modified. Returns JSON {filename?, mimeType?, size, data} where data is base64. Attachments over 15 MB are refused. Get messageId and attachmentId from get_email (the Attachment ID line under each attachment).",
+      "Download the raw bytes of one email attachment (Gmail accounts only), e.g. a password-protected PDF that get_email could not parse. Read-only: the message is never modified. Returns JSON {filename?, mimeType?, size, data} where data is base64. Attachments over 15 MB are refused. For files over ~50 KB use get_attachment_link (URL) or pass offset/length to read in chunks of up to 48 KB; a chunked result is {filename?, mimeType?, size (total), offset, length (returned), data, done}. Get messageId and attachmentId from get_email (the Attachment ID line under each attachment).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        messageId: {
+          type: "string",
+          description: "The email (message) ID that holds the attachment.",
+        },
+        attachmentId: {
+          type: "string",
+          description: "The attachment ID shown by get_email.",
+        },
+        emailAccountId: {
+          type: "string",
+          description:
+            "Optional: Email account ID the message belongs to (the accountId from get_email or search_emails). If not provided, the default account is tried first, then your other linked accounts.",
+        },
+        offset: {
+          type: "integer",
+          description:
+            "Optional: byte position to start reading from (default 0). Passing offset or length returns one chunk.",
+        },
+        length: {
+          type: "integer",
+          description:
+            "Optional: number of bytes to return, at most 49152 (48 KB).",
+        },
+      },
+      required: ["messageId", "attachmentId"],
+    },
+    handler: async (context, params) => {
+      const { getAttachment } = await import("./email-tools");
+      return getAttachment(context, toolParams(params));
+    },
+    requiredScope: "email:read",
+  },
+
+  get_attachment_link: {
+    name: "get_attachment_link",
+    description:
+      "Get a download URL for one email attachment (Gmail accounts only), for files too large to return from get_attachment. Returns JSON {filename?, mimeType?, size?, url, expiresAt}. The link is valid for 1 hour and needs no authentication: anyone holding the URL can download the file, once or more, until it expires. Read-only. Attachments over 15 MB are refused. Get messageId and attachmentId from get_email.",
     inputSchema: {
       type: "object",
       properties: {
@@ -123,8 +163,8 @@ export const MCP_TOOLS: Record<string, McpToolDefinition> = {
       required: ["messageId", "attachmentId"],
     },
     handler: async (context, params) => {
-      const { getAttachment } = await import("./email-tools");
-      return getAttachment(context, toolParams(params));
+      const { getAttachmentLink } = await import("./email-tools");
+      return getAttachmentLink(context, toolParams(params));
     },
     requiredScope: "email:read",
   },

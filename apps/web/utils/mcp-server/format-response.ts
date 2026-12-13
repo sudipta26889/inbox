@@ -230,6 +230,7 @@ export function formatToolResponse(toolName: string, result: any): string {
         return formatEmailAsMarkdown(result);
 
       case "get_attachment":
+      case "get_attachment_link":
         // Raw JSON, not a markdown fence: callers parse it to get the base64 bytes.
         return JSON.stringify(result);
 

@@ -26,6 +26,7 @@ export const TOOL_METADATA: Record<string, ToolMetadata> = {
   search_emails: read("Search emails"),
   get_email: read("Get email"),
   get_attachment: read("Get attachment"),
+  get_attachment_link: read("Get attachment link"),
   list_email_accounts: read("List email accounts"),
   send_email: write("Send email", {
     destructive: true,

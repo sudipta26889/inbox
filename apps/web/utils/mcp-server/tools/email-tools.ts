@@ -1,7 +1,13 @@
+import { env } from "@/env";
 import prisma from "@/utils/prisma";
 import { sanitizeAgentHtml } from "@/utils/mail/sanitize-agent-html";
 import { accessibleEmailAccountWhere } from "@/utils/email-account-access";
 import { getCallerUserId } from "@/utils/mcp-server/tool-context";
+import {
+  ATTACHMENT_LINK_TTL_SECONDS,
+  createAttachmentLink,
+} from "@/utils/redis/attachment-link";
+import { isRedisConfigured } from "@/utils/redis/configured";
 import { getGmailClientWithRefresh } from "@/utils/gmail/client";
 import { createOutlookClient } from "@/utils/outlook/client";
 import type { Attachment as MailAttachment } from "nodemailer/lib/mailer";
@@ -27,6 +33,9 @@ import {
 } from "./gmail-attachments";
 
 const logger = createScopedLogger("mcp-email-tools");
+
+// 48 KB: its base64 still fits in one tool result.
+const MAX_CHUNK_BYTES = 49_152;
 
 type DraftAttachmentInput = {
   filename: string;
@@ -502,28 +511,29 @@ export async function getEmail(
  */
 export async function getAttachment(
   context: McpToolContext,
-  params: { messageId: string; attachmentId: string; emailAccountId?: string },
+  params: {
+    messageId: string;
+    attachmentId: string;
+    emailAccountId?: string;
+    offset?: number;
+    length?: number;
+  },
 ) {
-  if (!params.messageId || !params.attachmentId) {
-    throw new Error("messageId and attachmentId are required");
+  const chunked = params.offset !== undefined || params.length !== undefined;
+  const offset = params.offset ?? 0;
+  const length = params.length ?? MAX_CHUNK_BYTES;
+  if (!Number.isInteger(offset) || offset < 0) {
+    throw new Error("offset must be a whole number of bytes, 0 or more");
+  }
+  if (!Number.isInteger(length) || length < 1) {
+    throw new Error("length must be a whole number of bytes, 1 or more");
   }
 
-  logger.info("MCP tool: get_attachment", {
-    userId: context.userId,
-    requestedAccountId: params.emailAccountId,
-    messageId: params.messageId,
-  });
-
-  const { gmail, attachment } = await withAccountFallback(
+  const { gmail, attachment } = await resolveGmailAttachment(
     context,
-    params.emailAccountId,
-    (accountId) => findGmailAttachment(context, accountId, params),
-    (accountCount) =>
-      `Message "${params.messageId}" not found in any of your ${accountCount} linked email accounts (get_attachment supports Gmail accounts only).`,
+    "get_attachment",
+    params,
   );
-
-  // Check the advertised size first so an oversized file is never downloaded.
-  if (attachment) assertAttachmentSize(attachment.size);
 
   const buffer = await downloadGmailAttachment(
     params.messageId,
@@ -533,11 +543,63 @@ export async function getAttachment(
   );
   assertAttachmentSize(buffer.length);
 
-  return {
+  const file = {
     filename: attachment?.filename,
     mimeType: attachment?.mimeType,
     size: buffer.length,
-    data: buffer.toString("base64"),
+  };
+  if (!chunked) return { ...file, data: buffer.toString("base64") };
+
+  const chunk = buffer.subarray(
+    offset,
+    offset + Math.min(length, MAX_CHUNK_BYTES),
+  );
+  return {
+    ...file,
+    offset,
+    length: chunk.length,
+    data: chunk.toString("base64"),
+    done: offset + chunk.length >= buffer.length,
+  };
+}
+
+/**
+ * A short-lived URL for one Gmail attachment, for files too large to return in
+ * a tool result. Nothing is downloaded until the URL is opened.
+ */
+export async function getAttachmentLink(
+  context: McpToolContext,
+  params: { messageId: string; attachmentId: string; emailAccountId?: string },
+) {
+  if (!isRedisConfigured()) {
+    throw new Error(
+      "get_attachment_link is unavailable: this server has no Redis to store links. Use get_attachment with offset/length instead.",
+    );
+  }
+
+  const { accountId, attachment } = await resolveGmailAttachment(
+    context,
+    "get_attachment_link",
+    params,
+  );
+
+  const token = await createAttachmentLink({
+    userId: getCallerUserId(context),
+    emailAccountId: accountId,
+    messageId: params.messageId,
+    attachmentId: params.attachmentId,
+    filename: attachment?.filename,
+    mimeType: attachment?.mimeType,
+  });
+
+  return {
+    filename: attachment?.filename,
+    mimeType: attachment?.mimeType,
+    size: attachment?.size,
+    url: `${env.NEXT_PUBLIC_BASE_URL}/api/mcp-attachment/${token}`,
+    expiresAt: new Date(
+      Date.now() + ATTACHMENT_LINK_TTL_SECONDS * 1000,
+    ).toISOString(),
   };
 }
 
@@ -1091,6 +1153,39 @@ async function findGmailAttachment(
   );
 
   return { gmail, attachment };
+}
+
+/** Find the mailbox holding the message and check the advertised size. */
+async function resolveGmailAttachment(
+  context: McpToolContext,
+  toolName: string,
+  params: { messageId: string; attachmentId: string; emailAccountId?: string },
+) {
+  if (!params.messageId || !params.attachmentId) {
+    throw new Error("messageId and attachmentId are required");
+  }
+
+  logger.info(`MCP tool: ${toolName}`, {
+    userId: context.userId,
+    requestedAccountId: params.emailAccountId,
+    messageId: params.messageId,
+  });
+
+  const found = await withAccountFallback(
+    context,
+    params.emailAccountId,
+    async (accountId) => ({
+      accountId,
+      ...(await findGmailAttachment(context, accountId, params)),
+    }),
+    (accountCount) =>
+      `Message "${params.messageId}" not found in any of your ${accountCount} linked email accounts (get_attachment supports Gmail accounts only).`,
+  );
+
+  // Check the advertised size first so an oversized file is never downloaded.
+  if (found.attachment) assertAttachmentSize(found.attachment.size);
+
+  return found;
 }
 
 async function listAccountEmails(userId: string) {
