@@ -12,6 +12,8 @@ import { getGmailClientWithRefresh } from "@/utils/gmail/client";
 import { createOutlookClient } from "@/utils/outlook/client";
 import type { Attachment as MailAttachment } from "nodemailer/lib/mailer";
 import { isGoogleProvider } from "@/utils/email/provider-types";
+import { formatSendAsAddress } from "@/utils/email/send-as";
+import { getGmailSignatures } from "@/utils/gmail/signature-settings";
 import { createEmailProvider } from "@/utils/email/provider";
 import { getEmailUrl } from "@/utils/url";
 import { createScopedLogger } from "@/utils/logger";
@@ -37,6 +39,8 @@ const logger = createScopedLogger("mcp-email-tools");
 
 // 48 KB: its base64 still fits in one tool result.
 const MAX_CHUNK_BYTES = 49_152;
+
+type SendAsAlias = { email: string; displayName?: string };
 
 type DraftAttachmentInput = {
   filename: string;
@@ -632,24 +636,19 @@ export async function listEmailAccounts(
 
   const emailAccounts = await prisma.emailAccount.findMany({
     where: accessibleEmailAccountWhere(getCallerUserId(context)),
-    select: {
-      id: true,
-      email: true,
-      account: {
-        select: {
-          provider: true,
-        },
-      },
-    },
+    include: { account: true },
     orderBy: { createdAt: "asc" },
   });
 
+  const aliases = await Promise.all(emailAccounts.map(getSendAsAliases));
+
   return {
-    accounts: emailAccounts.map((account) => ({
+    accounts: emailAccounts.map((account, index) => ({
       id: account.id,
       email: account.email,
       provider: account.account?.provider || "unknown",
       isDefault: account.id === context.emailAccountId,
+      aliases: aliases[index],
     })),
     count: emailAccounts.length,
   };
@@ -683,9 +682,10 @@ export async function sendEmail(
 
   // The provider path is the single send chokepoint, so the kill switch and
   // the DharaHIL approval gate apply here exactly as for in-app sends.
-  const { provider } = await getDraftProvider(context, params.from);
+  const { provider, from } = await getDraftProvider(context, params.from);
 
   const result = await provider.sendEmailWithHtml({
+    ...(from && { from }),
     to: params.to.join(", "),
     subject: params.subject,
     messageHtml: toMessageHtml(params.body),
@@ -732,12 +732,13 @@ export async function createDraft(
 
   assertMessageParams(params);
 
-  const { provider, emailAccount } = await getDraftProvider(
+  const { provider, emailAccount, from } = await getDraftProvider(
     context,
     params.from,
   );
 
   const draft = await provider.createDraft({
+    ...(from && { from }),
     to: params.to.join(", "),
     subject: params.subject,
     messageHtml: toMessageHtml(params.body, params.isHtml),
@@ -780,12 +781,13 @@ export async function updateDraft(
 
   assertDraftId(params.draftId);
 
-  const { provider, emailAccount } = await getDraftProvider(
+  const { provider, emailAccount, from } = await getDraftProvider(
     context,
     params.from,
   );
 
   await provider.updateDraft(params.draftId, {
+    ...(from && { from }),
     subject: params.subject,
     messageHtml:
       params.body === undefined
@@ -982,8 +984,9 @@ function toMailAttachments(
   });
 }
 
+/** `from` is set only when the caller named a send-as alias. */
 async function getDraftProvider(context: McpToolContext, from?: string) {
-  const emailAccount = await resolveFromAccount(context, from);
+  const { emailAccount, alias } = await resolveFromAccount(context, from);
 
   const provider = await createEmailProvider({
     emailAccountId: emailAccount.id,
@@ -991,7 +994,17 @@ async function getDraftProvider(context: McpToolContext, from?: string) {
     logger,
   });
 
-  return { provider, emailAccount };
+  return {
+    provider,
+    emailAccount,
+    from:
+      alias &&
+      formatSendAsAddress({
+        email: alias.email,
+        name: alias.displayName,
+        isDefault: false,
+      }),
+  };
 }
 
 function draftWebUrl(
@@ -1032,11 +1045,13 @@ function summarizeDraft(
 
 /**
  * Resolve which linked account to write from. `from` must match one of the
- * user's own accounts exactly — this is the trust boundary for both send and
- * draft, so failures name the valid accounts rather than falling back.
+ * user's own accounts exactly, or a verified send-as alias of one — this is the
+ * trust boundary for both send and draft, so failures name the valid accounts
+ * rather than falling back.
  */
 async function resolveFromAccount(context: McpToolContext, from?: string) {
   let emailAccountId = context.emailAccountId;
+  let alias: SendAsAlias | undefined;
 
   if (from) {
     if (!from.includes("@")) {
@@ -1054,14 +1069,20 @@ async function resolveFromAccount(context: McpToolContext, from?: string) {
       select: { id: true },
     });
 
-    if (!fromAccount) {
+    const aliasMatch = fromAccount
+      ? undefined
+      : await findSendAsAlias(getCallerUserId(context), from);
+    const accountId = fromAccount?.id ?? aliasMatch?.emailAccountId;
+
+    if (!accountId) {
       throw new Error(
         `Email account '${from}' not found. ` +
           `You must use one of your configured accounts: ${await listAccountEmails(getCallerUserId(context))}`,
       );
     }
 
-    emailAccountId = fromAccount.id;
+    emailAccountId = accountId;
+    alias = aliasMatch?.alias;
     logger.trace("Using specified email account", { from, emailAccountId });
   }
 
@@ -1072,7 +1093,24 @@ async function resolveFromAccount(context: McpToolContext, from?: string) {
 
   if (!emailAccount) throw new Error("Email account not found");
 
-  return emailAccount;
+  return { emailAccount, alias };
+}
+
+async function findSendAsAlias(userId: string, address: string) {
+  const emailAccounts = await prisma.emailAccount.findMany({
+    where: accessibleEmailAccountWhere(userId),
+    include: { account: true },
+    orderBy: { createdAt: "asc" },
+  });
+  const aliases = await Promise.all(emailAccounts.map(getSendAsAliases));
+  const wanted = address.toLowerCase();
+
+  for (const [index, accountAliases] of aliases.entries()) {
+    const alias = accountAliases.find(
+      ({ email }) => email.toLowerCase() === wanted,
+    );
+    if (alias) return { emailAccountId: emailAccounts[index].id, alias };
+  }
 }
 
 async function findAccessibleEmailAccount(
@@ -1092,6 +1130,31 @@ async function findAccessibleEmailAccount(
   }
 
   return emailAccount;
+}
+
+/**
+ * Verified, non-primary Gmail send-as addresses. A failing mailbox yields none,
+ * so it can't break lookups for the others.
+ */
+async function getSendAsAliases(
+  emailAccount: Awaited<ReturnType<typeof findAccessibleEmailAccount>>,
+): Promise<SendAsAlias[]> {
+  if (!isGoogleProvider(emailAccount.account?.provider)) return [];
+
+  try {
+    const gmail = await getGmailClientForAccount(emailAccount);
+    const sendAs = await getGmailSignatures(gmail);
+
+    return sendAs
+      .filter((entry) => entry.isVerified && !entry.isPrimary)
+      .map(({ email, displayName }) => ({ email, displayName }));
+  } catch (error) {
+    logger.warn("Could not list send-as aliases", {
+      emailAccountId: emailAccount.id,
+      error,
+    });
+    return [];
+  }
 }
 
 function getGmailClientForAccount(

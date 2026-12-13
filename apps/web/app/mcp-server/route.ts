@@ -180,8 +180,9 @@ export const POST = withError(
               `- Revise a draft with "update_draft" rather than creating a second one; "list_drafts" and "get_draft" show what a human has since edited or sent.\n` +
               `- For any write, you MUST specify the "from" parameter.\n` +
               `- The "from" value MUST be one of these EXACT email addresses: ${emailsList}\n` +
+              `- A verified Gmail send-as alias of a linked account is also accepted (see "list_email_accounts").\n` +
               `- Example: { "from": "${emailAccounts[0]?.email}", "to": ["user@example.com"], ... }\n` +
-              `- If "from" doesn't match a configured account exactly, the write will fail.`
+              `- If "from" matches neither a configured account nor such an alias, the write will fail.`
             : "No email accounts linked. Please connect an email account first.";
 
         return NextResponse.json(
