@@ -570,7 +570,36 @@ describe("getAttachment", () => {
     ).rejects.toThrow("over the 15 MB get_attachment limit");
   });
 
-  it("returns no filename when the id has rotated but the download works", async () => {
+  it("matches by downloaded size when the id has rotated", async () => {
+    gmailMessagesGet.mockResolvedValue({
+      data: gmailMessageWithAttachments([
+        { filename: "other.pdf", attachmentId: "att-2", size: 1 },
+        {
+          filename: "statement.pdf",
+          attachmentId: "att-1",
+          size: pdfBytes.length,
+        },
+      ]),
+    });
+
+    const result = await getAttachment(context, {
+      messageId: "msg-1",
+      attachmentId: "att-old",
+    });
+
+    expect(result.filename).toBe("statement.pdf");
+    expect(result.data).toBe(pdfBytes.toString("base64"));
+    expect(gmailMessagesGet).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns no filename when two attachments have the same size", async () => {
+    gmailMessagesGet.mockResolvedValue({
+      data: gmailMessageWithAttachments([
+        { filename: "a.pdf", attachmentId: "att-1", size: pdfBytes.length },
+        { filename: "b.pdf", attachmentId: "att-2", size: pdfBytes.length },
+      ]),
+    });
+
     const result = await getAttachment(context, {
       messageId: "msg-1",
       attachmentId: "att-old",
@@ -644,6 +673,54 @@ describe("getAttachment", () => {
     );
   });
 
+  it("describes the only attachment when the id differs", async () => {
+    const result = await getAttachmentLink(context, {
+      messageId: "msg-1",
+      attachmentId: "att-old",
+    });
+
+    expect(result).toMatchObject({
+      filename: "statement.pdf",
+      mimeType: "application/pdf",
+      size: 1024,
+    });
+    expect(gmailAttachmentsGet).not.toHaveBeenCalled();
+  });
+
+  it("downloads once to match by size when the id differs", async () => {
+    gmailMessagesGet.mockResolvedValue({
+      data: gmailMessageWithAttachments([
+        { filename: "other.pdf", attachmentId: "att-2", size: 1 },
+        {
+          filename: "statement.pdf",
+          attachmentId: "att-1",
+          size: pdfBytes.length,
+        },
+      ]),
+    });
+
+    const result = await getAttachmentLink(context, {
+      messageId: "msg-1",
+      attachmentId: "att-old",
+    });
+
+    expect(result).toMatchObject({
+      filename: "statement.pdf",
+      mimeType: "application/pdf",
+      size: pdfBytes.length,
+    });
+    expect(gmailAttachmentsGet).toHaveBeenCalledTimes(1);
+    expect(redis.set).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        attachmentId: "att-old",
+        filename: "statement.pdf",
+        mimeType: "application/pdf",
+      }),
+      { ex: 3600 },
+    );
+  });
+
   it("says why there is no link when Redis is not configured", async () => {
     vi.mocked(isRedisConfigured).mockReturnValueOnce(false);
 
@@ -680,21 +757,27 @@ function gmailMessageWithAttachment({
   attachmentId: string;
   size: number;
 }) {
+  return gmailMessageWithAttachments([
+    { filename: "statement.pdf", attachmentId, size },
+  ]);
+}
+
+function gmailMessageWithAttachments(
+  files: { filename: string; attachmentId: string; size: number }[],
+) {
   return {
     id: "msg-1",
     threadId: "thread-1",
     payload: {
       mimeType: "multipart/mixed",
       headers: [{ name: "Subject", value: "Statement" }],
-      parts: [
-        {
-          partId: "1",
-          mimeType: "application/pdf",
-          filename: "statement.pdf",
-          headers: [],
-          body: { attachmentId, size },
-        },
-      ],
+      parts: files.map(({ filename, attachmentId, size }, index) => ({
+        partId: String(index + 1),
+        mimeType: "application/pdf",
+        filename,
+        headers: [],
+        body: { attachmentId, size },
+      })),
     },
   };
 }
