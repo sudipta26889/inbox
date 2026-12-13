@@ -176,6 +176,15 @@ describe("tool titles and annotations", () => {
     expect(tool?.inputSchema.required).toEqual(["messageId", "attachmentId"]);
   });
 
+  it("offers get_attachment_link to a read-only token as a read-only tool", () => {
+    const tool = getAllTools(["email:read"]).find(
+      (t) => t.name === "get_attachment_link",
+    );
+
+    expect(tool?.annotations?.readOnlyHint).toBe(true);
+    expect(tool?.inputSchema.required).toEqual(["messageId", "attachmentId"]);
+  });
+
   it("distinguishes sending from drafting", () => {
     const byName = Object.fromEntries(
       getAllTools().map((tool) => [tool.name, tool]),

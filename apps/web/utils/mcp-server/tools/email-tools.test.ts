@@ -4,6 +4,7 @@ import {
   createDraft,
   deleteDraft,
   getAttachment,
+  getAttachmentLink,
   getDraftDetail,
   listDrafts,
   sendEmail,
@@ -11,10 +12,16 @@ import {
 } from "./email-tools";
 import { createEmailProvider } from "@/utils/email/provider";
 import { SafeError } from "@/utils/error";
+import { redis } from "@/utils/redis";
+import { isRedisConfigured } from "@/utils/redis/configured";
 import type { McpToolContext } from "./registry";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/utils/prisma");
+vi.mock("@/utils/redis", () => ({ redis: { set: vi.fn() } }));
+vi.mock("@/utils/redis/configured", () => ({
+  isRedisConfigured: vi.fn(() => true),
+}));
 
 const gmailMessagesGet = vi.fn();
 const gmailAttachmentsGet = vi.fn();
@@ -571,6 +578,81 @@ describe("getAttachment", () => {
 
     expect(result.filename).toBeUndefined();
     expect(result.data).toBe(pdfBytes.toString("base64"));
+  });
+
+  it("returns the file in chunks that join back to the original", async () => {
+    const bytes = Buffer.alloc(100_000, "abc");
+    gmailAttachmentsGet.mockResolvedValue({
+      data: { data: bytes.toString("base64url") },
+    });
+    const read = async (params: { offset?: number; length?: number }) => {
+      const result = await getAttachment(context, {
+        messageId: "msg-1",
+        attachmentId: "att-1",
+        ...params,
+      });
+      if (!("done" in result)) throw new Error("Expected a chunk");
+      return result;
+    };
+
+    const chunks = [
+      await read({ offset: 0 }),
+      await read({ offset: 49_152, length: 1_000_000 }),
+      await read({ offset: 98_304 }),
+    ];
+
+    expect(chunks.map((c) => [c.length, c.done, c.size])).toEqual([
+      [49_152, false, 100_000],
+      [49_152, false, 100_000],
+      [1696, true, 100_000],
+    ]);
+    expect(
+      Buffer.concat(chunks.map((c) => Buffer.from(c.data, "base64"))),
+    ).toEqual(bytes);
+    expect(await read({ length: 10 })).toMatchObject({ offset: 0, length: 10 });
+    expect(await read({ offset: 200_000 })).toMatchObject({
+      length: 0,
+      data: "",
+      done: true,
+    });
+    await expect(read({ offset: -1 })).rejects.toThrow("offset must be");
+    await expect(read({ length: 0 })).rejects.toThrow("length must be");
+  });
+
+  it("links to an attachment without downloading it", async () => {
+    const result = await getAttachmentLink(context, {
+      messageId: "msg-1",
+      attachmentId: "att-1",
+    });
+
+    expect(result).toMatchObject({
+      filename: "statement.pdf",
+      mimeType: "application/pdf",
+      size: 1024,
+    });
+    expect(result.url).toContain("/api/mcp-attachment/");
+    expect(Date.parse(result.expiresAt)).toBeGreaterThan(Date.now());
+    expect(gmailAttachmentsGet).not.toHaveBeenCalled();
+    expect(redis.set).toHaveBeenCalledWith(
+      expect.stringMatching(/^mcp-attachment-link:[0-9a-f]{64}$/),
+      expect.objectContaining({
+        userId: "user-1",
+        emailAccountId: "account-default",
+        attachmentId: "att-1",
+      }),
+      { ex: 3600 },
+    );
+  });
+
+  it("says why there is no link when Redis is not configured", async () => {
+    vi.mocked(isRedisConfigured).mockReturnValueOnce(false);
+
+    await expect(
+      getAttachmentLink(context, {
+        messageId: "msg-1",
+        attachmentId: "att-1",
+      }),
+    ).rejects.toThrow("no Redis");
   });
 
   it("refuses a non-Gmail account clearly", async () => {
