@@ -28,15 +28,39 @@ export function assertAttachmentSize(size: number) {
 }
 
 /** Reading the message also proves it lives in this mailbox. */
+export async function listGmailAttachments(
+  messageId: string,
+  gmail: gmail_v1.Gmail,
+): Promise<GmailAttachment[]> {
+  const message = parseMessage(await getMessage(messageId, gmail, "full"));
+  return message.attachments ?? [];
+}
+
 export async function findGmailAttachmentMetadata(
   messageId: string,
   attachmentId: string,
   gmail: gmail_v1.Gmail,
+  size?: number,
 ) {
-  const message = parseMessage(await getMessage(messageId, gmail, "full"));
-  // ponytail: Gmail can rotate attachment ids between reads, so a miss here
-  // only drops filename/mimeType; the download itself still works.
-  return message.attachments?.find((a) => a.attachmentId === attachmentId);
+  const attachments = await listGmailAttachments(messageId, gmail);
+  return matchGmailAttachment(attachments, attachmentId, size);
+}
+
+export function matchGmailAttachment(
+  attachments: GmailAttachment[],
+  attachmentId: string,
+  size?: number,
+) {
+  const exact = attachments.find((a) => a.attachmentId === attachmentId);
+  if (exact) return exact;
+
+  // ponytail: Gmail returns a new attachment id on every messages.get, so the
+  // caller's id rarely matches. Guess only when a single candidate is possible;
+  // the download itself still works with the old id.
+  if (attachments.length === 1) return attachments[0];
+
+  const sameSize = attachments.filter((a) => a.size === size);
+  if (sameSize.length === 1) return sameSize[0];
 }
 
 export async function downloadGmailAttachment(

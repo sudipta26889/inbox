@@ -28,7 +28,8 @@ import {
   assertAttachmentSize,
   downloadAndParseAttachments,
   downloadGmailAttachment,
-  findGmailAttachmentMetadata,
+  listGmailAttachments,
+  matchGmailAttachment,
   type GmailAttachment,
 } from "./gmail-attachments";
 
@@ -529,7 +530,7 @@ export async function getAttachment(
     throw new Error("length must be a whole number of bytes, 1 or more");
   }
 
-  const { gmail, attachment } = await resolveGmailAttachment(
+  const { gmail, attachments, attachment } = await resolveGmailAttachment(
     context,
     "get_attachment",
     params,
@@ -543,9 +544,12 @@ export async function getAttachment(
   );
   assertAttachmentSize(buffer.length);
 
+  const metadata =
+    attachment ??
+    matchGmailAttachment(attachments, params.attachmentId, buffer.length);
   const file = {
-    filename: attachment?.filename,
-    mimeType: attachment?.mimeType,
+    filename: metadata?.filename,
+    mimeType: metadata?.mimeType,
     size: buffer.length,
   };
   if (!chunked) return { ...file, data: buffer.toString("base64") };
@@ -565,7 +569,8 @@ export async function getAttachment(
 
 /**
  * A short-lived URL for one Gmail attachment, for files too large to return in
- * a tool result. Nothing is downloaded until the URL is opened.
+ * a tool result. The file is downloaded here only when its size is the one way
+ * left to tell which attachment it is.
  */
 export async function getAttachmentLink(
   context: McpToolContext,
@@ -577,25 +582,36 @@ export async function getAttachmentLink(
     );
   }
 
-  const { accountId, attachment } = await resolveGmailAttachment(
-    context,
-    "get_attachment_link",
-    params,
-  );
+  const { accountId, gmail, attachments, attachment } =
+    await resolveGmailAttachment(context, "get_attachment_link", params);
+
+  let metadata = attachment;
+  let size = attachment?.size;
+  if (!metadata) {
+    const buffer = await downloadGmailAttachment(
+      params.messageId,
+      params.attachmentId,
+      gmail,
+      logger,
+    );
+    assertAttachmentSize(buffer.length);
+    size = buffer.length;
+    metadata = matchGmailAttachment(attachments, params.attachmentId, size);
+  }
 
   const token = await createAttachmentLink({
     userId: getCallerUserId(context),
     emailAccountId: accountId,
     messageId: params.messageId,
     attachmentId: params.attachmentId,
-    filename: attachment?.filename,
-    mimeType: attachment?.mimeType,
+    filename: metadata?.filename,
+    mimeType: metadata?.mimeType,
   });
 
   return {
-    filename: attachment?.filename,
-    mimeType: attachment?.mimeType,
-    size: attachment?.size,
+    filename: metadata?.filename,
+    mimeType: metadata?.mimeType,
+    size,
     url: `${env.NEXT_PUBLIC_BASE_URL}/api/mcp-attachment/${token}`,
     expiresAt: new Date(
       Date.now() + ATTACHMENT_LINK_TTL_SECONDS * 1000,
@@ -1146,13 +1162,10 @@ async function findGmailAttachment(
 
   const gmail = await getGmailClientForAccount(emailAccount);
   // Also proves the message lives in this account before any download.
-  const attachment = await findGmailAttachmentMetadata(
-    params.messageId,
-    params.attachmentId,
-    gmail,
-  );
+  const attachments = await listGmailAttachments(params.messageId, gmail);
+  const attachment = matchGmailAttachment(attachments, params.attachmentId);
 
-  return { gmail, attachment };
+  return { gmail, attachments, attachment };
 }
 
 /** Find the mailbox holding the message and check the advertised size. */
