@@ -36,6 +36,10 @@ export const TOOL_METADATA: Record<string, ToolMetadata> = {
   update_draft: write("Update draft", { idempotent: true }),
   list_drafts: read("List drafts"),
   get_draft: read("Get draft"),
+  send_draft: write("Send draft", {
+    destructive: true,
+    openWorld: true,
+  }),
   delete_draft: write("Delete draft", { destructive: true, idempotent: true }),
 
   // Calendar

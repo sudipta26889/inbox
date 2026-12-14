@@ -15,6 +15,8 @@ import { isGoogleProvider } from "@/utils/email/provider-types";
 import { formatSendAsAddress } from "@/utils/email/send-as";
 import { getGmailSignatures } from "@/utils/gmail/signature-settings";
 import { createEmailProvider } from "@/utils/email/provider";
+import type { EmailProvider } from "@/utils/email/types";
+import { GmailLabel } from "@/utils/gmail/label";
 import { getEmailUrl } from "@/utils/url";
 import { createScopedLogger } from "@/utils/logger";
 import type { DraftStatus, ParsedMessage } from "@/utils/types";
@@ -666,6 +668,7 @@ export async function sendEmail(
     from?: string;
     cc?: string[];
     bcc?: string[];
+    replyToMessageId?: string;
   },
 ) {
   logger.info("MCP tool: send_email", {
@@ -684,7 +687,12 @@ export async function sendEmail(
   // the DharaHIL approval gate apply here exactly as for in-app sends.
   const { provider, from } = await getDraftProvider(context, params.from);
 
+  const replyToEmail = params.replyToMessageId
+    ? await getReplyTarget(provider, params.replyToMessageId)
+    : undefined;
+
   const result = await provider.sendEmailWithHtml({
+    ...(replyToEmail && { replyToEmail }),
     ...(from && { from }),
     to: params.to.join(", "),
     subject: params.subject,
@@ -894,6 +902,9 @@ const DRAFT_OUTCOME_MESSAGE: Record<DraftStatus["status"], string> = {
     "Draft is gone but the outcome could not be determined. Pass the threadId returned by create_draft to resolve whether it was sent.",
 };
 
+const DRAFT_NOT_FOUND_MESSAGE =
+  "Draft not found. It was either already sent, already deleted, or belongs to a different account.";
+
 /**
  * Delete a superseded draft. Unsent mail only — a draft that has already been
  * sent is no longer a draft, and the provider read returns nothing for it.
@@ -916,14 +927,68 @@ export async function deleteDraft(
     return {
       success: false,
       draftId: params.draftId,
-      message:
-        "Draft not found. It was either already sent, already deleted, or belongs to a different account.",
+      message: DRAFT_NOT_FOUND_MESSAGE,
     };
   }
 
   await provider.deleteDraft(params.draftId);
 
   return { success: true, draftId: params.draftId };
+}
+
+/**
+ * Send a reviewed draft exactly as saved. The provider's draft send applies the
+ * kill switch and the approval gate.
+ */
+export async function sendDraft(
+  context: McpToolContext,
+  params: { draftId: string; from?: string },
+) {
+  logger.info("MCP tool: send_draft", {
+    userId: context.userId,
+    emailAccountId: context.emailAccountId,
+  });
+
+  assertDraftId(params.draftId);
+
+  const { provider } = await getDraftProvider(context, params.from);
+
+  const existing = await provider.getDraft(params.draftId);
+  if (!existing) {
+    return {
+      success: false,
+      draftId: params.draftId,
+      message: DRAFT_NOT_FOUND_MESSAGE,
+    };
+  }
+
+  const { messageId, threadId } = await provider.sendDraft(params.draftId);
+
+  return { success: true, draftId: params.draftId, messageId, threadId };
+}
+
+// A reply that can't be threaded must fail, never go out as a new email.
+async function getReplyTarget(provider: EmailProvider, messageId: string) {
+  const message = await provider.getMessage(messageId).catch((error) => {
+    logger.warn("Could not load the message being replied to", { error });
+    throw new Error(
+      `Could not load message "${messageId}" to reply to; nothing was sent. Check the ID and that 'from' is the account holding the message.`,
+    );
+  });
+
+  // The Gmail send path would consume a draft passed as the reply target.
+  if (message.labelIds?.includes(GmailLabel.DRAFT)) {
+    throw new Error(
+      `Message "${messageId}" is an unsent draft, so nothing was sent. Use send_draft to send it.`,
+    );
+  }
+
+  return {
+    threadId: message.threadId,
+    headerMessageId: message.headers["message-id"],
+    references: message.headers.references,
+    messageId,
+  };
 }
 
 function assertMessageParams(params: {

@@ -172,7 +172,7 @@ export const MCP_TOOLS: Record<string, McpToolDefinition> = {
   send_email: {
     name: "send_email",
     description:
-      "Send a new email from one of your configured email accounts. Supports plain text and HTML content. IMPORTANT: 'from' must be a linked account or a verified Gmail send-as alias of one (check with list_email_accounts).",
+      "Send an email from one of your configured email accounts: a new email, or a reply in an existing thread via replyToMessageId. Supports plain text and HTML content. IMPORTANT: 'from' must be a linked account or a verified Gmail send-as alias of one (check with list_email_accounts).",
     inputSchema: {
       type: "object",
       properties: {
@@ -203,6 +203,11 @@ export const MCP_TOOLS: Record<string, McpToolDefinition> = {
           type: "array",
           items: { type: "string" },
           description: "BCC recipients (optional)",
+        },
+        replyToMessageId: {
+          type: "string",
+          description:
+            "Optional: ID of the message being replied to (from get_email/search_emails). The email is sent in that message's thread with In-Reply-To/References set. The message must be in the account the email is sent from.",
         },
       },
       required: ["to", "subject", "body"],
@@ -431,6 +436,32 @@ export const MCP_TOOLS: Record<string, McpToolDefinition> = {
       return deleteDraft(context, toolParams(params));
     },
     requiredScope: "email:draft",
+  },
+
+  send_draft: {
+    name: "send_draft",
+    description:
+      "Send an existing unsent draft exactly as saved (recipients, subject, body, attachments, thread and From, including a send-as alias) using the provider's draft send. Use it after a human has reviewed a draft from create_draft or update_draft, and only when the user has asked for it to go out. Returns messageId and threadId.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        draftId: {
+          type: "string",
+          description: "ID of the draft to send, from list_drafts",
+        },
+        from: {
+          type: "string",
+          description:
+            "Email account holding the draft (REQUIRED when you have multiple accounts). A send-as alias selects its parent account; it does not change the draft's From.",
+        },
+      },
+      required: ["draftId"],
+    },
+    handler: async (context, params) => {
+      const { sendDraft } = await import("./email-tools");
+      return sendDraft(context, toolParams(params));
+    },
+    requiredScope: "email:write",
   },
 
   search_calendar: {

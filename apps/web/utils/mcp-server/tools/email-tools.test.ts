@@ -8,6 +8,7 @@ import {
   getDraftDetail,
   listDrafts,
   listEmailAccounts,
+  sendDraft,
   sendEmail,
   updateDraft,
 } from "./email-tools";
@@ -48,6 +49,8 @@ const providerGetDrafts = vi.fn();
 const providerDeleteDraft = vi.fn();
 const providerGetDraftStatus = vi.fn();
 const providerSendEmailWithHtml = vi.fn();
+const providerSendDraft = vi.fn();
+const providerGetMessage = vi.fn();
 vi.mock("@/utils/email/provider", () => ({
   createEmailProvider: vi.fn(async () => ({
     createDraft: providerCreateDraft,
@@ -57,6 +60,8 @@ vi.mock("@/utils/email/provider", () => ({
     deleteDraft: providerDeleteDraft,
     getDraftStatus: providerGetDraftStatus,
     sendEmailWithHtml: providerSendEmailWithHtml,
+    sendDraft: providerSendDraft,
+    getMessage: providerGetMessage,
   })),
 }));
 
@@ -508,6 +513,100 @@ describe("deleteDraft", () => {
   });
 });
 
+describe("sendDraft", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    prisma.emailAccount.findUnique.mockResolvedValue(googleAccount as never);
+    providerSendDraft.mockResolvedValue({
+      messageId: "msg-1",
+      threadId: "thread-1",
+    });
+  });
+
+  it("sends the saved draft and returns the sent ids", async () => {
+    providerGetDraft.mockResolvedValue({ id: "msg-0", draftId: "r-123" });
+
+    const result = await sendDraft(context, { draftId: "r-123" });
+
+    expect(providerSendDraft).toHaveBeenCalledExactlyOnceWith("r-123");
+    expect(result).toEqual({
+      success: true,
+      draftId: "r-123",
+      messageId: "msg-1",
+      threadId: "thread-1",
+    });
+  });
+
+  it("sends nothing when the draft is gone", async () => {
+    providerGetDraft.mockResolvedValue(null);
+
+    const result = await sendDraft(context, { draftId: "r-123" });
+
+    expect(providerSendDraft).not.toHaveBeenCalled();
+    expect(result.success).toBe(false);
+  });
+});
+
+describe("sendEmail replying in a thread", () => {
+  const reply = {
+    to: ["a@example.com"],
+    subject: "Re: Hi",
+    body: "hello",
+    replyToMessageId: "msg-0",
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    prisma.emailAccount.findUnique.mockResolvedValue(googleAccount as never);
+    providerSendEmailWithHtml.mockResolvedValue({
+      messageId: "msg-1",
+      threadId: "thread-1",
+    });
+  });
+
+  it("passes the thread and threading headers to the provider", async () => {
+    providerGetMessage.mockResolvedValue({
+      threadId: "thread-1",
+      headers: {
+        "message-id": "<b@mail>",
+        references: "<a@mail>",
+      },
+    });
+
+    await sendEmail(context, reply);
+
+    expect(providerGetMessage).toHaveBeenCalledWith("msg-0");
+    expect(providerSendEmailWithHtml).toHaveBeenCalledWith(
+      expect.objectContaining({
+        replyToEmail: {
+          threadId: "thread-1",
+          headerMessageId: "<b@mail>",
+          references: "<a@mail>",
+          messageId: "msg-0",
+        },
+      }),
+    );
+  });
+
+  it("sends nothing when the message cannot be loaded", async () => {
+    providerGetMessage.mockRejectedValue(new Error("not found"));
+
+    await expect(sendEmail(context, reply)).rejects.toThrow("nothing was sent");
+    expect(providerSendEmailWithHtml).not.toHaveBeenCalled();
+  });
+
+  it("refuses to reply to an unsent draft, which the send would consume", async () => {
+    providerGetMessage.mockResolvedValue({
+      threadId: "thread-1",
+      labelIds: ["DRAFT"],
+      headers: {},
+    });
+
+    await expect(sendEmail(context, reply)).rejects.toThrow("unsent draft");
+    expect(providerSendEmailWithHtml).not.toHaveBeenCalled();
+  });
+});
+
 describe("send-as aliases", () => {
   const accounts = [
     { id: "account-broken", email: "old@gmail.com" },
@@ -580,6 +679,18 @@ describe("send-as aliases", () => {
     expect(providerCreateDraft).toHaveBeenCalledWith(
       expect.objectContaining({ from: "bare@alias.com" }),
     );
+  });
+
+  it("sends a draft from the parent account named by alias", async () => {
+    providerGetDraft.mockResolvedValue({ id: "msg-0", draftId: "r-123" });
+    providerSendDraft.mockResolvedValue({ messageId: "m", threadId: "t" });
+
+    await sendDraft(context, { draftId: "r-123", from: "contact@alias.com" });
+
+    expect(createEmailProvider).toHaveBeenCalledWith(
+      expect.objectContaining({ emailAccountId: "account-default" }),
+    );
+    expect(providerSendDraft).toHaveBeenCalledExactlyOnceWith("r-123");
   });
 
   it("lets draft reads pick the parent account by alias", async () => {

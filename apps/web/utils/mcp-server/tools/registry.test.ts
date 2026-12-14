@@ -24,6 +24,7 @@ describe("draft/send scope separation", () => {
     const names = getAllTools(["email:read", "email:draft"]).map((t) => t.name);
 
     expect(names).not.toContain("send_email");
+    expect(names).not.toContain("send_draft");
     expect(names).toEqual(expect.arrayContaining(DRAFT_WRITE_TOOLS));
     expect(names).toEqual(
       expect.arrayContaining(["list_drafts", "get_draft", "search_emails"]),
@@ -46,6 +47,13 @@ describe("draft/send scope separation", () => {
     );
   });
 
+  it("requires the send scope for send_draft", () => {
+    expect(hasRequiredScope(MCP_TOOLS.send_draft!, ["email:draft"])).toBe(
+      false,
+    );
+    expect(hasRequiredScope(MCP_TOOLS.send_draft!, ["email:write"])).toBe(true);
+  });
+
   it("still lists everything when no scopes are supplied", () => {
     expect(getAllTools().length).toBe(Object.keys(MCP_TOOLS).length);
   });
@@ -53,6 +61,7 @@ describe("draft/send scope separation", () => {
 
 const DESTRUCTIVE_TOOLS = [
   "send_email",
+  "send_draft",
   "delete_draft",
   "delete_calendar_event",
   "admin_rules_delete",
@@ -66,6 +75,7 @@ const DESTRUCTIVE_TOOLS = [
 
 const OPEN_WORLD_TOOLS = [
   "send_email",
+  "send_draft",
   "create_calendar_event",
   "update_calendar_event",
   "delete_calendar_event",
@@ -154,7 +164,9 @@ describe("tool titles and annotations", () => {
     expect(names((tool) => tool.annotations?.openWorldHint === true)).toEqual(
       [...OPEN_WORLD_TOOLS].sort(),
     );
-    const drafts = tools().filter((tool) => tool.name.endsWith("_draft"));
+    const drafts = tools().filter(
+      (tool) => tool.name.endsWith("_draft") && tool.name !== "send_draft",
+    );
     for (const tool of drafts) {
       expect(tool.annotations?.openWorldHint, tool.name).toBe(false);
     }
