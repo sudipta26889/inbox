@@ -177,6 +177,7 @@ export const POST = withError(
               "Writing Emails:\n" +
               `- Prefer "create_draft" over "send_email". It writes an unsent draft and returns a "webUrl" a person can open to review and send. Post that link when you report back.\n` +
               `- Use "send_email" only when the user has explicitly asked for the message to go out without review.\n` +
+              `- "send_draft" sends a reviewed draft as saved.\n` +
               `- Revise a draft with "update_draft" rather than creating a second one; "list_drafts" and "get_draft" show what a human has since edited or sent.\n` +
               `- For any write, you MUST specify the "from" parameter.\n` +
               `- The "from" value MUST be one of these EXACT email addresses: ${emailsList}\n` +

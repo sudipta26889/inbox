@@ -235,6 +235,8 @@ export function formatToolResponse(toolName: string, result: any): string {
         return JSON.stringify(result);
 
       case "send_email":
+      case "send_draft":
+        if (result.success === false) return result.message;
         return `# Email Sent Successfully\n\n- **Message ID:** \`${result.messageId}\`\n${result.threadId ? `- **Thread ID:** \`${result.threadId}\`\n` : ""}`;
 
       case "search_calendar":
