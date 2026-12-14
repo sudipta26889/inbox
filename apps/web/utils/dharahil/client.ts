@@ -29,6 +29,10 @@ export interface DharaHILContext {
 }
 
 export interface DharaHILRequest {
+  /**
+   * Partly masked view for the cloud card. Without it every value is hidden.
+   */
+  cardArgs?: Record<string, unknown>;
   context: DharaHILContext;
   toolArgs: Record<string, unknown>;
   toolName: string;
@@ -106,16 +110,21 @@ export class DharaHILClient {
         environment: this.environment,
         tool_name: request.toolName,
         tool_args: request.toolArgs,
-        // DharaHIL hides a value only when it is exactly REDACTED, so every
-        // leaf is replaced. The full args (tool_args) stay in its own database
-        // and come back as approved_args.
-        tool_args_redacted: redactArgs(request.toolArgs),
+        // Without a card view every leaf is replaced. The full args
+        // (tool_args) stay in DharaHIL's own database and come back as
+        // approved_args.
+        tool_args_redacted: request.cardArgs ?? redactArgs(request.toolArgs),
         agent_id: request.context.agentId,
         run_id: request.context.runId,
         step_id: request.context.stepId || "step",
         context_summary: request.context.contextSummary,
         risk_level: request.context.riskLevel,
-        tags: withRedactedTag(request.context.tags),
+        // "redacted" stays on masked cards too: the dashboard shows the full
+        // args only for requests tagged with it.
+        tags: withTags(
+          request.context.tags,
+          request.cardArgs ? ["redacted", "masked"] : ["redacted"],
+        ),
         idempotency_key:
           request.context.idempotencyKey || `${request.toolName}_${Date.now()}`,
         metadata: request.context.metadata || {},
@@ -404,8 +413,8 @@ function redactArgs(value: unknown): unknown {
   return REDACTED;
 }
 
-function withRedactedTag(tags: string[] = []) {
-  return tags.includes("redacted") ? tags : [...tags, "redacted"];
+function withTags(tags: string[] | undefined, added: string[]) {
+  return [...new Set([...(tags ?? []), ...added])];
 }
 
 /**

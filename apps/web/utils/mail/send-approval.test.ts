@@ -36,6 +36,7 @@ vi.mock("@/utils/redis", () => ({
 import prisma from "@/utils/__mocks__/prisma";
 import {
   applySendEdits,
+  approveDraftSend,
   approveSendOperation,
   isExternalDomain,
   requireSendApproval,
@@ -221,7 +222,7 @@ describe("requireSendApproval sender", () => {
     });
 
     const { context, toolArgs } = approvalArgs();
-    expect(context.contextSummary).toBe("Approve a reply to Jane Doe");
+    expect(context.contextSummary).toBe("Send reply to Jane Doe");
     const cardFields = JSON.stringify([context.contextSummary, context.tags]);
     expect(cardFields).not.toContain("jane@acme.com");
     expect(cardFields).not.toContain("Contract terms");
@@ -236,7 +237,7 @@ describe("requireSendApproval sender", () => {
   it("leaves the name out when the recipient has only an address", async () => {
     await requireSendApproval(request);
 
-    expect(approvalArgs().context.contextSummary).toBe("Approve an email");
+    expect(approvalArgs().context.contextSummary).toBe("Send new email");
   });
 
   it("still asks for approval, from unknown, when the mailbox is not found", async () => {
@@ -746,5 +747,93 @@ describe("body edits keep the email's formatting", () => {
 
     expect(edits.bodyHtml).toContain("<strong>reply</strong>");
     expect(edits.bodyHtml?.endsWith(longQuote)).toBe(true);
+  });
+});
+
+describe("the masked cloud card", () => {
+  const call = () => mockRunApprovalLoop.mock.calls[0][0];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockEnv.DHARAHIL_BASE_URL = "https://gateway.test";
+    mockEnv.DHARAHIL_API_KEY = "key";
+    mockRunApprovalLoop.mockResolvedValue({ action: "APPROVED" });
+    prisma.emailAccount.findUnique.mockResolvedValue({
+      email: "mailboxowner@example.com",
+    } as any);
+  });
+
+  it("holds no body text and no full local part", async () => {
+    await requireSendApproval({
+      ...request,
+      from: "aliassender@example.com",
+      to: "Jane Doe <janedoe@acme.com>, secondperson@acme.com",
+      cc: "copied@acme.com",
+      bcc: "blindcopied@acme.com",
+      replyTo: "replyhere@acme.com",
+      bodyText: "Here is the private draft text",
+    });
+
+    const card = JSON.stringify(call().cardArgs);
+    expect(card).not.toContain("private draft text");
+    for (const local of [
+      "aliassender",
+      "mailboxowner",
+      "janedoe",
+      "secondperson",
+      "copied",
+      "blindcopied",
+      "replyhere",
+    ])
+      expect(card).not.toContain(local);
+    expect(call().toolArgs.body).toBe("Here is the private draft text");
+  });
+
+  it.each([
+    [{ operation: "send_email" }, "Send new email"],
+    [{ operation: "send_email", isReply: true }, "Send reply"],
+    [{ operation: "reply_email" }, "Send reply"],
+    [{ operation: "forward_email" }, "Forward email"],
+    [{ operation: "send_draft" }, "Send reviewed draft"],
+    [{ operation: "send_draft", isReply: true }, "Send reviewed draft (reply)"],
+  ])("titles %j as %s", async (change, expected) => {
+    await requireSendApproval({ ...request, ...change });
+
+    expect(call().context.contextSummary).toBe(expected);
+  });
+
+  it("marks a draft reply as a reply", async () => {
+    await approveDraftSend({
+      provider: "gmail",
+      gate: { emailAccountId: "acct-1" },
+      read: async () => ({
+        to: "Jane Doe <janedoe@acme.com>",
+        bodyText: "Yes",
+        attachments: [],
+        isReply: true,
+      }),
+    });
+
+    expect(call().toolArgs.isReply).toBe(true);
+    expect(call().context.contextSummary).toBe(
+      "Send reviewed draft (reply) to Jane Doe",
+    );
+  });
+
+  it.each([
+    [{ to: "so***@example.com" }],
+    [{ to: "so***@other.com" }],
+    [{ cc: "ab***@x.com, real@x.com" }],
+    [{ body: "4 characters" }],
+    [{ subject: `${"s".repeat(60)}…` }],
+  ])("refuses a masked value as an edit: %j", async (edit) => {
+    mockRunApprovalLoop.mockImplementation(async ({ toolArgs }) => ({
+      action: "APPROVED",
+      approvedArgs: { ...toolArgs, ...edit },
+    }));
+
+    await expect(
+      requireSendApproval({ ...request, subject: "s".repeat(70) }),
+    ).rejects.toThrow("not the masked card");
   });
 });

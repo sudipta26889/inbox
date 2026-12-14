@@ -2,7 +2,8 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { type DharaHILDecision, dharahilClient } from "@/utils/dharahil/client";
 import { createScopedLogger } from "@/utils/logger";
-import { approvalSummary, displayNameOf } from "@/utils/dharahil/card-summary";
+import { actionSummary, displayNameOf } from "@/utils/dharahil/card-summary";
+import { emailCardArgs } from "@/utils/dharahil/mask";
 import { isApprovalGateRequired } from "@/utils/dharahil/required";
 import {
   extractEmailAddress,
@@ -358,6 +359,7 @@ export type DraftSnapshot = {
   bodyHtml?: string;
   attachments: AttachmentInfo[];
   threadId?: string;
+  isReply?: boolean;
 };
 
 /**
@@ -504,18 +506,19 @@ async function askReviewer(request: SendApprovalRequest): Promise<SendEdits> {
   };
   // Content goes into the key, so two different emails never share a card.
   const contentHash = hashOf(toolArgs);
+  const cardArgs = emailCardArgs(toolArgs);
 
   const decision = await dharahilClient.runApprovalLoop({
     toolName: operation,
     toolArgs,
+    cardArgs,
     context: {
       agentId: `inbox-${provider}-provider`,
       runId:
         request.operationId || request.threadId || `${operation}_${Date.now()}`,
       stepId: operation,
-      contextSummary: approvalSummary({
-        what: request.isReply ? "a reply" : "an email",
-        preposition: "to",
+      contextSummary: actionSummary({
+        action: sendAction(operation, !!request.isReply),
         name: displayNameOf(splitRecipientList(to)[0] ?? ""),
       }),
       riskLevel: external ? "HIGH" : "MEDIUM",
@@ -544,6 +547,7 @@ async function askReviewer(request: SendApprovalRequest): Promise<SendEdits> {
   const { bodyHtml } = request;
   const edits = editsFrom(
     toolArgs,
+    cardArgs,
     decision,
     bodyHtml === undefined
       ? undefined
@@ -568,6 +572,7 @@ async function askReviewer(request: SendApprovalRequest): Promise<SendEdits> {
 
 function editsFrom(
   proposed: Record<string, unknown>,
+  card: Record<string, string>,
   decision: DharaHILDecision,
   /** Turns the edited Markdown back into the full HTML, for HTML cards. */
   rebuildHtml?: (markdown: string) => string,
@@ -581,6 +586,20 @@ function editsFrom(
     key === "body"
       ? comparableBody(approved.body) !== comparableBody(proposed.body)
       : canonicalJson(approved[key]) !== canonicalJson(proposed[key]);
+
+  // A value copied off the masked card must never be sent as the real one.
+  const masked = EDITABLE_FIELDS.some((key) => {
+    const value = approved[key];
+    if (typeof value !== "string" || !changed(key)) return false;
+    if (value.trim() === card[key]?.trim()) return true;
+    return (
+      (key === "to" || key === "cc" || key === "bcc") && value.includes("***@")
+    );
+  });
+  if (masked)
+    throw new SendNotApprovedError(
+      "Email not sent: edit recipients and body on the dashboard, not the masked card.",
+    );
 
   if (changed("from") || changed("mailbox"))
     throw new SendNotApprovedError(
@@ -631,6 +650,14 @@ function editsFrom(
       );
   }
   return edits;
+}
+
+function sendAction(operation: string, isReply: boolean) {
+  if (operation === "send_draft")
+    return isReply ? "Send reviewed draft (reply)" : "Send reviewed draft";
+  if (operation === "forward_email") return "Forward email";
+  if (isReply || operation.startsWith("reply")) return "Send reply";
+  return "Send new email";
 }
 
 function editedHtml(edits: SendEdits) {
