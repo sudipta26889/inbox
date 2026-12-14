@@ -22,6 +22,18 @@ export function approvalSummary({
     : `Approve ${what}`;
 }
 
+/** Like `approvalSummary`, for a line that names the action: "Send reply to X". */
+export function actionSummary({
+  action,
+  name,
+}: {
+  action: string;
+  name?: string | null;
+}) {
+  const person = name?.trim();
+  return person ? `${action} to ${person}` : action;
+}
+
 /** The display name in "Name <a@b.com>", or "" when the header has none. */
 export function displayNameOf(recipient: string) {
   if (!recipient.includes("<")) return "";

@@ -101,7 +101,7 @@ export async function sendDraft({
             .getClient()
             .api(`/me/messages/${draftId}`)
             .select(
-              "conversationId,toRecipients,ccRecipients,bccRecipients,from,subject,body",
+              "conversationId,conversationIndex,toRecipients,ccRecipients,bccRecipients,from,subject,body",
             )
             .expand("attachments($select=name,size)")
             .get() as Promise<Message>,
@@ -122,6 +122,7 @@ export async function sendDraft({
           size: attachment.size ?? undefined,
         })),
         threadId: draft.conversationId ?? undefined,
+        isReply: isReplyDraft(draft),
       };
     },
   });
@@ -307,4 +308,14 @@ function joinRecipients(
     .map((recipient) => recipient.emailAddress?.address)
     .filter((address): address is string => !!address);
   return addresses.length ? addresses.join(", ") : undefined;
+}
+
+// Graph gives unsent drafts no In-Reply-To header. conversationIndex is 22
+// bytes for a new conversation and longer once it answers a message; forwards
+// grow it too, so those are told apart by subject.
+function isReplyDraft({ conversationIndex, subject }: Message) {
+  return (
+    Buffer.from(conversationIndex ?? "", "base64").length > 22 &&
+    !/^\s*fwd?:/i.test(subject ?? "")
+  );
 }

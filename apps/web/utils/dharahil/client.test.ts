@@ -152,6 +152,29 @@ describe("dharahilClient.beforeExecute — what leaves for the cloud card", () =
     expect(body.context_summary).toBe("Approve a reply to Jane Doe");
   });
 
+  it("sends cardArgs as the card view, tagged redacted and masked", async () => {
+    const toolArgs = { to: "jane@acme.com", body: "Here is the draft text" };
+    const cardArgs = { to: "ja***@acme.com", body: "22 characters" };
+
+    await dharahilClient.beforeExecute({
+      toolName: "send_email",
+      toolArgs,
+      cardArgs,
+      context: {
+        agentId: "t",
+        runId: "r",
+        contextSummary: "s",
+        riskLevel: "LOW",
+        tags: ["email"],
+      },
+    });
+
+    const body = JSON.parse(mockFetch.mock.calls[0][1].body);
+    expect(body.tool_args).toEqual(toolArgs);
+    expect(body.tool_args_redacted).toEqual(cardArgs);
+    expect(body.tags).toEqual(["email", "redacted", "masked"]);
+  });
+
   it("adds the redacted tag once", async () => {
     await dharahilClient.beforeExecute({
       toolName: "x",

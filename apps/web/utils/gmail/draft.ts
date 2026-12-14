@@ -160,6 +160,7 @@ export async function sendDraft(
           size,
         })),
         threadId: draft?.threadId,
+        isReply: !!draft?.headers?.["in-reply-to"],
       };
     },
   });

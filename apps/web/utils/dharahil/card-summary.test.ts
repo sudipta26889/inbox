@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { approvalSummary, displayNameOf } from "./card-summary";
+import { actionSummary, approvalSummary, displayNameOf } from "./card-summary";
 
 describe("approvalSummary", () => {
   it("names the person", () => {
@@ -14,6 +14,17 @@ describe("approvalSummary", () => {
     ).toBe("Approve a reply");
     expect(approvalSummary({ what: "a calendar event" })).toBe(
       "Approve a calendar event",
+    );
+  });
+});
+
+describe("actionSummary", () => {
+  it("names the action, and the person when known", () => {
+    expect(actionSummary({ action: "Send reply", name: "Jane Doe" })).toBe(
+      "Send reply to Jane Doe",
+    );
+    expect(actionSummary({ action: "Forward email", name: "" })).toBe(
+      "Forward email",
     );
   });
 });
