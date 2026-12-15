@@ -6,15 +6,23 @@ import { z } from "zod";
 const CONTROL_CHARACTER = /\p{Cc}/u;
 const MIME_TYPE = /^[\w.+-]+\/[\w.+-]+$/u;
 
+export const attachmentFilenameSchema = z
+  .string()
+  .min(1)
+  .max(255)
+  .refine((value) => !CONTROL_CHARACTER.test(value), {
+    message: "Filename must not contain control characters.",
+  });
+export const attachmentMimeTypeSchema = z
+  .string()
+  .max(255)
+  .regex(MIME_TYPE, { message: "Content type must look like type/subtype." });
+
 export const draftAttachmentMetadataSchema = z
   .object({
     id: z.string().regex(/^[\w-]{1,64}$/u, "Attachment ID is invalid."),
-    filename: z
-      .string()
-      .min(1)
-      .max(255)
-      .refine((value) => !CONTROL_CHARACTER.test(value)),
-    mimeType: z.string().max(255).regex(MIME_TYPE),
+    filename: attachmentFilenameSchema,
+    mimeType: attachmentMimeTypeSchema,
     size: z.number().int().nonnegative(),
     disposition: z.enum(["attachment", "inline"]),
     contentId: z.string().max(255).optional(),

@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import type { ProviderMailboxSearch } from "@/utils/email/types";
 import { getCompleteGmailThread } from "@/utils/gmail/thread";
 import type { LocalMailSyncRequest } from "@/utils/actions/local-mail-sync.validation";
@@ -1016,8 +1017,12 @@ export class GmailProvider implements EmailProvider {
     draftId: string,
     options?: Pick<SendEmailOptions, "approval">,
   ): Promise<{ messageId: string; threadId: string }> {
-    return sendDraft(this.client, draftId, this.sendGate(options), (changes) =>
-      this.updateDraft(draftId, changes),
+    return sendDraft(
+      this.client,
+      draftId,
+      this.sendGate(options),
+      (changes, version) =>
+        this.updateDraft(draftId, { ...changes, expectedVersion: version }),
     );
   }
 
@@ -1103,10 +1108,33 @@ export class GmailProvider implements EmailProvider {
       from?: string;
       cc?: string;
       bcc?: string;
+      addAttachments?: {
+        filename: string;
+        contentType: string;
+        content: Buffer;
+      }[];
+      removeAttachmentIds?: string[];
+      expectedVersion?: string;
     },
   ): Promise<void> {
     this.logger.info("Updating Gmail draft", { draftId });
-    await rewriteGmailDraft({ gmail: this.client, draftId, text: params });
+    const { addAttachments, removeAttachmentIds, expectedVersion, ...text } =
+      params;
+    await rewriteGmailDraft({
+      gmail: this.client,
+      draftId,
+      text,
+      addAttachments: addAttachments?.map((file) => ({
+        id: randomBytes(8).toString("hex"),
+        filename: file.filename,
+        mimeType: file.contentType,
+        size: file.content.length,
+        disposition: "attachment" as const,
+        content: file.content,
+      })),
+      removeAttachmentIds,
+      expectedVersion,
+    });
     this.logger.info("Gmail draft updated", { draftId });
   }
 

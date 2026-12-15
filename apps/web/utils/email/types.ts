@@ -547,6 +547,15 @@ export interface EmailProvider {
       from?: string;
       cc?: string;
       bcc?: string;
+      /** Files to add and the ids of files to remove, in the same update. */
+      addAttachments?: {
+        filename: string;
+        contentType: string;
+        content: Buffer;
+      }[];
+      removeAttachmentIds?: string[];
+      /** Gmail: refuse if the draft's message id is no longer this. */
+      expectedVersion?: string;
     },
   ): Promise<void>;
   updateLabel(labelId: string, update: EmailLabelUpdate): Promise<void>;

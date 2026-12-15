@@ -11,6 +11,10 @@ import { isRedisConfigured } from "@/utils/redis/configured";
 import { getGmailClientWithRefresh } from "@/utils/gmail/client";
 import { createOutlookClient } from "@/utils/outlook/client";
 import type { Attachment as MailAttachment } from "nodemailer/lib/mailer";
+import {
+  parseMcpAttachments,
+  resolveMcpAttachments,
+} from "./attachment-source";
 import { isGoogleProvider } from "@/utils/email/provider-types";
 import { formatSendAsAddress } from "@/utils/email/send-as";
 import { getGmailSignatures } from "@/utils/gmail/signature-settings";
@@ -43,12 +47,6 @@ const logger = createScopedLogger("mcp-email-tools");
 const MAX_CHUNK_BYTES = 49_152;
 
 type SendAsAlias = { email: string; displayName?: string };
-
-type DraftAttachmentInput = {
-  filename: string;
-  content: string; // base64
-  contentType?: string;
-};
 
 /**
  * Decode HTML entities in a string
@@ -669,11 +667,15 @@ export async function sendEmail(
     cc?: string[];
     bcc?: string[];
     replyToMessageId?: string;
+    attachments?: unknown;
   },
 ) {
   logger.info("MCP tool: send_email", {
     userId: context.userId,
     emailAccountId: context.emailAccountId,
+    attachmentCount: Array.isArray(params.attachments)
+      ? params.attachments.length
+      : 0,
   });
   logger.trace("send_email params", {
     to: params.to,
@@ -691,6 +693,11 @@ export async function sendEmail(
     ? await getReplyTarget(provider, params.replyToMessageId)
     : undefined;
 
+  // Every file is read and checked before the send, so a bad one sends nothing.
+  const files = await resolveMcpAttachments(
+    parseMcpAttachments(params.attachments),
+  );
+
   const result = await provider.sendEmailWithHtml({
     ...(replyToEmail && { replyToEmail }),
     ...(from && { from }),
@@ -699,6 +706,14 @@ export async function sendEmail(
     messageHtml: toMessageHtml(params.body),
     cc: params.cc?.join(", "),
     bcc: params.bcc?.join(", "),
+    ...(files.length && {
+      attachments: files.map((file) => ({
+        filename: file.filename,
+        contentType: file.contentType,
+        content: file.content.toString("base64"),
+        size: file.content.length,
+      })),
+    }),
   });
 
   return {
@@ -724,13 +739,15 @@ export async function createDraft(
     isHtml?: boolean;
     threadId?: string;
     inReplyTo?: string;
-    attachments?: DraftAttachmentInput[];
+    attachments?: unknown;
   },
 ) {
   logger.info("MCP tool: create_draft", {
     userId: context.userId,
     emailAccountId: context.emailAccountId,
-    attachmentCount: params.attachments?.length ?? 0,
+    attachmentCount: Array.isArray(params.attachments)
+      ? params.attachments.length
+      : 0,
   });
   logger.trace("create_draft params", {
     to: params.to,
@@ -745,6 +762,10 @@ export async function createDraft(
     params.from,
   );
 
+  const files = await resolveMcpAttachments(
+    parseMcpAttachments(params.attachments),
+  );
+
   const draft = await provider.createDraft({
     ...(from && { from }),
     to: params.to.join(", "),
@@ -754,7 +775,7 @@ export async function createDraft(
     bcc: params.bcc?.join(", "),
     threadId: params.threadId,
     replyToMessageId: params.inReplyTo,
-    attachments: toMailAttachments(params.attachments),
+    attachments: files.length ? toMailAttachments(files) : undefined,
   });
 
   return {
@@ -780,6 +801,8 @@ export async function updateDraft(
     bcc?: string[];
     isHtml?: boolean;
     from?: string;
+    attachments?: unknown;
+    removeAttachments?: unknown;
   },
 ) {
   logger.info("MCP tool: update_draft", {
@@ -794,6 +817,8 @@ export async function updateDraft(
     params.from,
   );
 
+  const fileChanges = await prepareDraftFileChanges(provider, params);
+
   await provider.updateDraft(params.draftId, {
     ...(from && { from }),
     subject: params.subject,
@@ -804,6 +829,7 @@ export async function updateDraft(
     to: params.to?.join(", "),
     cc: params.cc?.join(", "),
     bcc: params.bcc?.join(", "),
+    ...fileChanges,
   });
 
   const updated = await provider.getDraft(params.draftId);
@@ -813,6 +839,11 @@ export async function updateDraft(
     draftId: params.draftId,
     threadId: updated?.threadId ?? "",
     webUrl: draftWebUrl(emailAccount, updated?.threadId || params.draftId),
+    attachments: (updated?.attachments ?? []).map((attachment) => ({
+      filename: attachment.filename,
+      mimeType: attachment.mimeType,
+      size: attachment.size,
+    })),
   };
 }
 
@@ -1030,23 +1061,78 @@ function assertDraftId(draftId: string) {
 }
 
 function toMailAttachments(
-  attachments?: DraftAttachmentInput[],
-): MailAttachment[] | undefined {
-  if (!attachments?.length) return;
+  files: Awaited<ReturnType<typeof resolveMcpAttachments>>,
+): MailAttachment[] {
+  return files.map((file) => ({
+    filename: file.filename,
+    contentType: file.contentType,
+    content: file.content,
+  }));
+}
 
-  return attachments.map((attachment) => {
-    if (!attachment.filename || !attachment.content) {
-      throw new Error(
-        "Each attachment requires 'filename' and base64 'content'.",
-      );
-    }
+/**
+ * Everything is fetched and checked here, before the draft is touched, so a
+ * failure leaves it exactly as it was. Returns nothing for a text-only update.
+ */
+async function prepareDraftFileChanges(
+  provider: EmailProvider,
+  params: {
+    draftId: string;
+    attachments?: unknown;
+    removeAttachments?: unknown;
+  },
+) {
+  const inputs = parseMcpAttachments(params.attachments);
+  const names = parseRemoveNames(params.removeAttachments);
+  if (!inputs.length && !names.length) return {};
 
-    return {
-      filename: attachment.filename,
-      contentType: attachment.contentType || "application/octet-stream",
-      content: Buffer.from(attachment.content, "base64"),
-    };
+  const current = await provider.getDraftAttachments(params.draftId);
+  if (!current) throw new Error(DRAFT_NOT_FOUND_MESSAGE);
+
+  // Never touch inline images: they belong to the body, not the file list.
+  const files = current.attachments.filter(
+    (attachment) => attachment.disposition === "attachment",
+  );
+  const missing = names.filter(
+    (name) => !files.some((file) => file.filename === name),
+  );
+  if (missing.length) {
+    throw new Error(
+      `No attachment named ${missing.map((name) => `"${name}"`).join(", ")} on this draft; nothing changed. Current files: ${
+        files.map((file) => `"${file.filename}"`).join(", ") || "none"
+      }.`,
+    );
+  }
+
+  const removed = files.filter((file) => names.includes(file.filename));
+  const kept = current.attachments.filter(
+    (attachment) => !removed.includes(attachment),
+  );
+  const added = await resolveMcpAttachments(inputs, {
+    count: kept.length,
+    bytes: kept.reduce((total, file) => total + file.size, 0),
   });
+
+  return {
+    ...(added.length && {
+      addAttachments: added.map((file) => ({
+        filename: file.filename,
+        contentType: file.contentType,
+        content: file.content,
+      })),
+    }),
+    ...(removed.length && {
+      removeAttachmentIds: removed.map((file) => file.id),
+    }),
+  };
+}
+
+function parseRemoveNames(input: unknown): string[] {
+  if (input === undefined || input === null) return [];
+  if (!Array.isArray(input) || input.some((name) => typeof name !== "string")) {
+    throw new Error("removeAttachments must be an array of filenames.");
+  }
+  return input;
 }
 
 /** `from` is set only when the caller named a send-as alias. */

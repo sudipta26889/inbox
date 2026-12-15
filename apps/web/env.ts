@@ -404,6 +404,9 @@ const parsedEnv = createEnv({
     // and allows http). Defaults to false. Only enable on a trusted,
     // single-tenant self-hosted deployment or against a local MCP emulator.
     MCP_ALLOW_PRIVATE_IPS: booleanString.optional().default(false),
+    // Comma-separated hosts (`host` = port 443, or `host:port`) that MCP tools may
+    // fetch attachment URLs from. Blank refuses URL attachments.
+    MCP_ATTACHMENT_URL_HOSTS: z.string().optional().default(""),
     COMPOSIO_API_KEY: z.string().optional(),
     INTERNAL_API_URL: z.string().optional(),
     INTERNAL_API_KEY: z.string(),

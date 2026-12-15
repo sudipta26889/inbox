@@ -22,6 +22,7 @@ services:
       NODE_OPTIONS: "--network-family-autoselection-attempt-timeout=2000"
       INTERNAL_API_URL: "http://web:5500"
       WEBHOOK_ALLOW_PRIVATE_IPS: "false"
+      MCP_ATTACHMENT_URL_HOSTS: ${MCP_ATTACHMENT_URL_HOSTS-paperclip.sudiptadhara.in}
       NEXT_PUBLIC_BASE_URL: "https://inbox.sudiptadhara.in"
       DHARAHIL_BASE_URL: "https://dharahil-gateway.sudiptadhara.in"
       DHARAHIL_TENANT_ID: "0ff30ba6-44c0-4c1b-89e6-5936cca0cc29"

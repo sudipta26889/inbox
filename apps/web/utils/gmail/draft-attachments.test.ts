@@ -172,6 +172,119 @@ describe("rewriteGmailDraft", () => {
     expect(raw).toMatch(/X-Attachment-Id: new-file/i);
   });
 
+  it("applies several adds and removes in one rewrite", async () => {
+    const gmail = gmailClient();
+    const added = (id: string, filename: string) => ({
+      id,
+      filename,
+      mimeType: "text/plain",
+      size: 5,
+      disposition: "attachment" as const,
+      content: Buffer.from("notes"),
+    });
+
+    await rewriteGmailDraft({
+      gmail,
+      draftId: "r-1",
+      text: { subject: "Changed" },
+      addAttachments: [added("n1", "one.txt"), added("n2", "two.txt")],
+      removeAttachmentIds: ["existing-1"],
+    });
+
+    expect(gmail.users.drafts.update).toHaveBeenCalledTimes(1);
+    const raw = await readStream(uploadedBody(gmail));
+    const email = await PostalMime.parse(raw);
+    expect(email.subject).toBe("Changed");
+    expect(email.attachments.map((file) => file.filename).sort()).toEqual([
+      "one.txt",
+      "two.txt",
+    ]);
+  });
+
+  it("changes nothing when one of several removals is unknown", async () => {
+    const gmail = gmailClient();
+    await expect(
+      rewriteGmailDraft({
+        gmail,
+        draftId: "r-1",
+        removeAttachmentIds: ["existing-1", "gone"],
+      }),
+    ).rejects.toThrow("no longer on the draft");
+    expect(gmail.users.drafts.update).not.toHaveBeenCalled();
+  });
+
+  it("keeps both files when two adds to the same draft run at once", async () => {
+    const { gmail, files } = statefulGmail();
+    const added = (id: string, filename: string) => ({
+      id,
+      filename,
+      mimeType: "text/plain",
+      size: 5,
+      disposition: "attachment" as const,
+      content: Buffer.from("notes"),
+    });
+
+    await Promise.all([
+      rewriteGmailDraft({
+        gmail,
+        draftId: "r-1",
+        addAttachments: [added("a", "one.txt")],
+      }),
+      rewriteGmailDraft({
+        gmail,
+        draftId: "r-1",
+        addAttachments: [added("b", "two.txt")],
+      }),
+    ]);
+
+    expect(files().sort()).toEqual(["one.txt", "report.pdf", "two.txt"]);
+  });
+
+  it("refuses to write when the draft moved after it was read", async () => {
+    const gmail = gmailClient();
+    getDraft
+      .mockResolvedValueOnce(draftWithReport())
+      .mockResolvedValueOnce({ ...draftWithReport(), id: "message-2" });
+
+    await expect(
+      rewriteGmailDraft({
+        gmail,
+        draftId: "r-1",
+        text: { subject: "Changed" },
+      }),
+    ).rejects.toThrow("draft changed");
+    expect(gmail.users.drafts.update).not.toHaveBeenCalled();
+  });
+
+  it("refuses to write over a draft that is not the approved version", async () => {
+    const gmail = gmailClient();
+
+    await expect(
+      rewriteGmailDraft({
+        gmail,
+        draftId: "r-1",
+        text: { subject: "Changed" },
+        expectedVersion: "message-OLD",
+      }),
+    ).rejects.toThrow("draft changed");
+    expect(gmail.users.drafts.update).not.toHaveBeenCalled();
+  });
+
+  it("removes a file from a draft that is already over the limits", async () => {
+    const gmail = gmailClient();
+    const draft = draftWithReport();
+    draft.payload.parts[1]!.body!.size = 20 * 1024 * 1024;
+    getDraft.mockResolvedValue(draft);
+
+    await rewriteGmailDraft({
+      gmail,
+      draftId: "r-1",
+      removeAttachmentIds: ["existing-1"],
+    });
+
+    expect(gmail.users.drafts.update).toHaveBeenCalledTimes(1);
+  });
+
   it("removes only the requested file", async () => {
     const gmail = gmailClient();
     await rewriteGmailDraft({
@@ -357,4 +470,40 @@ function uploadedBody(gmail: gmail_v1.Gmail) {
   const call = vi.mocked(gmail.users.drafts.update).mock
     .calls[0]![0] as unknown as { media: { body: NodeJS.ReadableStream } };
   return call.media.body;
+}
+
+/** A Gmail whose draft really changes: every update parses the upload and makes a new message id. */
+function statefulGmail() {
+  let version = 1;
+  let names = ["report.pdf"];
+  getDraft.mockImplementation(async () => {
+    const draft = draftWithReport();
+    draft.id = `message-${version}`;
+    draft.payload.parts = [
+      draft.payload.parts[0]!,
+      ...names.map((name, index) => ({
+        partId: String(index + 1),
+        mimeType: name === "report.pdf" ? "application/pdf" : "text/plain",
+        filename: name,
+        headers: [
+          { name: "Content-Disposition", value: "attachment" },
+          { name: "X-Attachment-Id", value: `id-${name}` },
+        ],
+        body: { attachmentId: `att-${name}`, size: EXISTING_BYTES.length },
+      })),
+    ];
+    return draft;
+  });
+  const gmail = gmailClient();
+  gmail.users.drafts.update = vi.fn(async (params: unknown) => {
+    // Slow upload, so a second rewrite can start before this one lands.
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const body = (params as { media: { body: NodeJS.ReadableStream } }).media
+      .body;
+    const email = await PostalMime.parse(await readStream(body));
+    names = email.attachments.map((file) => file.filename as string);
+    version += 1;
+    return { data: {} };
+  }) as never;
+  return { gmail, files: () => names };
 }

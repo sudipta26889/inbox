@@ -421,6 +421,7 @@ describe("every provider send asks first and sends what was approved", () => {
           subject: "Fixed subject",
           messageHtml: "<p>Edited body text</p>",
         }),
+        expect.anything(),
       );
       expect(gmail.users.drafts.send).toHaveBeenCalledTimes(1);
       expect(

@@ -176,6 +176,7 @@ Reference for environment variables relevant to self-hosting Inbox Zero. Hosted-
 | `NEXT_PUBLIC_EMAIL_SEND_ENABLED` | No | Enable email sending | `true` |
 | `NEXT_PUBLIC_EXTERNAL_API_ENABLED` | No | Enable external API endpoints, API keys, and API key UI. Also set `API_KEY_SALT`. Required for the MCP server. | `false` |
 | `MCP_SERVER_ENABLED` | No | Enable the remote OAuth MCP server at `/mcp`. Requires `NEXT_PUBLIC_EXTERNAL_API_ENABLED=true`. | `false` |
+| `MCP_ATTACHMENT_URL_HOSTS` | No | Comma-separated hosts the MCP `send_email`, `create_draft` and `update_draft` tools may download attachment URLs from (`host` means port 443 only, or `host:port`; https only, exact match, no wildcards). An allowed host may resolve to a private address. Blank refuses URL attachments. | `` |
 | `NEXT_PUBLIC_WEBHOOK_ACTION_ENABLED` | No | Enable outgoing webhook rule actions and the webhook-secret UI | `true` |
 | `NEXT_PUBLIC_AI_MODEL_SETTINGS_DISABLED` | No | Hide user AI model settings and reject account-level changes. | `false` |
 | `NEXT_PUBLIC_BYPASS_PREMIUM_CHECKS` | No | Bypass premium checks (recommended for self-hosting) | `true` |

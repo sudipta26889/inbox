@@ -34,6 +34,32 @@ export interface McpToolDefinition extends Tool {
   requiredScope: string;
 }
 
+// One shape on send_email, create_draft and update_draft. Flat on purpose: the
+// "exactly one of content or url" rule is checked at runtime, not by oneOf.
+const ATTACHMENT_ITEM_SCHEMA = {
+  type: "object",
+  properties: {
+    filename: { type: "string", description: "File name, e.g. report.pdf" },
+    content: {
+      type: "string",
+      description: "File contents, base64 encoded. Use this or url, not both.",
+    },
+    url: {
+      type: "string",
+      description:
+        "https URL the server downloads the file from. Use this or content, not both. Only hosts on the server's allowed list work.",
+    },
+    contentType: {
+      type: "string",
+      description:
+        "MIME type (optional; defaults to the download's type, else application/octet-stream)",
+    },
+  },
+  required: ["filename"],
+} as const;
+
+const ATTACHMENT_LIMITS_NOTE = "Limits: 10 files, 10 MB each, 15 MB per mail.";
+
 /**
  * All available MCP tools
  */
@@ -209,6 +235,11 @@ export const MCP_TOOLS: Record<string, McpToolDefinition> = {
           description:
             "Optional: ID of the message being replied to (from get_email/search_emails). The email is sent in that message's thread with In-Reply-To/References set. The message must be in the account the email is sent from.",
         },
+        attachments: {
+          type: "array",
+          description: `Files to attach (optional). Each item has exactly one of content or url. ${ATTACHMENT_LIMITS_NOTE}`,
+          items: ATTACHMENT_ITEM_SCHEMA,
+        },
       },
       required: ["to", "subject", "body"],
     },
@@ -272,23 +303,8 @@ export const MCP_TOOLS: Record<string, McpToolDefinition> = {
         },
         attachments: {
           type: "array",
-          description: "Files to attach (optional)",
-          items: {
-            type: "object",
-            properties: {
-              filename: { type: "string", description: "File name" },
-              content: {
-                type: "string",
-                description: "File contents, base64 encoded",
-              },
-              contentType: {
-                type: "string",
-                description:
-                  "MIME type (optional, defaults to application/octet-stream)",
-              },
-            },
-            required: ["filename", "content"],
-          },
+          description: `Files to attach (optional). Each item has exactly one of content or url. ${ATTACHMENT_LIMITS_NOTE}`,
+          items: ATTACHMENT_ITEM_SCHEMA,
         },
       },
       required: ["to", "subject", "body"],
@@ -303,7 +319,7 @@ export const MCP_TOOLS: Record<string, McpToolDefinition> = {
   update_draft: {
     name: "update_draft",
     description:
-      "Revise an existing unsent draft in place, so acting on human feedback doesn't leave duplicate drafts behind. Only the fields you pass change; everything else (including attachments) is kept. Use list_drafts or the draftId returned by create_draft to identify it.",
+      "Revise an existing unsent draft in place, so acting on human feedback doesn't leave duplicate drafts behind. Only the fields you pass change; everything else, including the draft's existing files, is kept unless you add or remove files below. Use list_drafts or the draftId returned by create_draft to identify it.",
     inputSchema: {
       type: "object",
       properties: {
@@ -344,6 +360,17 @@ export const MCP_TOOLS: Record<string, McpToolDefinition> = {
           type: "string",
           description:
             "Email account holding the draft (REQUIRED when you have multiple accounts). A verified Gmail send-as alias is also accepted and becomes the sender.",
+        },
+        attachments: {
+          type: "array",
+          description: `Files to ADD (optional). Each item has exactly one of content or url. ${ATTACHMENT_LIMITS_NOTE} The count and size include files already on the draft.`,
+          items: ATTACHMENT_ITEM_SCHEMA,
+        },
+        removeAttachments: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "Filenames of files to remove from the draft (optional; every file with that exact name, never inline images). An unknown name fails and changes nothing. The same filename here and in attachments replaces the file.",
         },
       },
       required: ["draftId"],

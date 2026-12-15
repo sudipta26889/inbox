@@ -1,4 +1,5 @@
 import type { LookupAddress } from "node:dns";
+import { isIP } from "node:net";
 import {
   Agent,
   fetch as undiciFetch,
@@ -107,6 +108,42 @@ export async function safePublicFetch(
     ...init,
     redirect: "manual",
     dispatcher: publicOnlyAgent,
+  });
+
+  return response as unknown as Response;
+}
+
+const allowlistedHostAgent = new Agent({
+  connect: { lookup: createSafeLookup(() => true) },
+});
+
+/**
+ * Like safePublicFetch, but for a host the operator allowlisted, which may
+ * resolve to a private address (split DNS). The CALLER must have matched the
+ * URL against that allowlist first. Internal names (localhost, *.local,
+ * metadata, single-label) stay blocked, and connections are pinned to the
+ * addresses that passed the check.
+ */
+export async function safeAllowlistedHostFetch(
+  url: string,
+  init: Pick<UndiciRequestInit, "headers" | "signal"> = {},
+): Promise<Response> {
+  // IP literals skip the pinned lookup and would be reachable whatever they
+  // point at, so only names (which go through it) are allowed.
+  if (
+    !url.startsWith("https://") ||
+    !isSafeExternalHttpUrl(url, { allowPrivateIps: true }) ||
+    isIP(new URL(url).hostname.replace(/^\[|\]$/g, "")) !== 0
+  ) {
+    throw new Error(
+      `Refusing to fetch ${safeHost(url)}: not an https host name`,
+    );
+  }
+
+  const response = await undiciFetch(url, {
+    ...init,
+    redirect: "manual",
+    dispatcher: allowlistedHostAgent,
   });
 
   return response as unknown as Response;
