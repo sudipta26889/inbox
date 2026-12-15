@@ -65,6 +65,10 @@ export const GET = withAccountApiKey(
       thread_id: message.threadId,
       from: message.headers.from ?? "",
       to: extractEmailAddresses(message.headers.to ?? ""),
+      cc: extractEmailAddresses(message.headers.cc ?? ""),
+      message_id: headerOrNull(message.headers["message-id"]),
+      in_reply_to: headerOrNull(message.headers["in-reply-to"]),
+      references: headerOrNull(message.headers.references),
       subject: message.headers.subject ?? "",
       snippet: message.snippet ?? "",
       labels: resolveLabels(message.labelIds, labelNameById),
@@ -90,6 +94,10 @@ async function getLabelNameMap(
   } catch {
     return new Map();
   }
+}
+
+function headerOrNull(value: string | undefined): string | null {
+  return value?.trim() ? value : null;
 }
 
 function resolveLabels(
