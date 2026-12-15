@@ -1,3 +1,4 @@
+import { Readable } from "node:stream";
 import type { gmail_v1 } from "@googleapis/gmail";
 import MailComposer from "nodemailer/lib/mail-composer";
 import type Mail from "nodemailer/lib/mailer";
@@ -211,13 +212,29 @@ export async function sendEmailWithHtml(
       );
     }
   }
+  const threadId = body.replyToEmail ? body.replyToEmail.threadId : undefined;
+  // The JSON `raw` field is capped far below the 15 MB attachment limit, so a
+  // message with files goes through Gmail's media upload instead.
+  if (body.attachments?.length) {
+    const mime = Buffer.from(raw, "base64url");
+    // The client's root URL isn't applied to upload URLs, so pass it per call.
+    const options = { rootUrl: gmail.context._options.rootUrl };
+    return trackGmailSend("messages.send", sendLogger, () =>
+      gmail.users.messages.send(
+        {
+          userId: "me",
+          requestBody: { threadId },
+          // Built per attempt because a retry needs a fresh stream.
+          media: { mimeType: "message/rfc822", body: Readable.from(mime) },
+        },
+        options,
+      ),
+    );
+  }
   const result = await trackGmailSend("messages.send", sendLogger, () =>
     gmail.users.messages.send({
       userId: "me",
-      requestBody: {
-        threadId: body.replyToEmail ? body.replyToEmail.threadId : undefined,
-        raw,
-      },
+      requestBody: { threadId, raw },
     }),
   );
   return result;

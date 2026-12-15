@@ -59,45 +59,88 @@ export async function getRequiredGmailDraftAttachments(
  * message. Text edits and small attachment changes rebuild it here from what
  * the draft already holds, so the browser never re-sends existing files.
  */
-export async function rewriteGmailDraft({
+export function rewriteGmailDraft(
+  params: Parameters<typeof rewriteGmailDraftNow>[0],
+) {
+  return queueDraftRewrite(params.draftId, () => rewriteGmailDraftNow(params));
+}
+
+// Rewrites of one draft run one after another: each reads the draft and
+// uploads a whole new message, so two at once would drop one's changes.
+// ponytail: in-process only, so it holds for one web process (production
+// today); several replicas would need a shared lock.
+const rewriteQueues = new Map<string, Promise<unknown>>();
+
+function queueDraftRewrite<T>(draftId: string, run: () => Promise<T>) {
+  const result = (rewriteQueues.get(draftId) ?? Promise.resolve()).then(
+    run,
+    run,
+  );
+  const tail = result.catch(() => {});
+  rewriteQueues.set(draftId, tail);
+  tail.then(() => {
+    if (rewriteQueues.get(draftId) === tail) rewriteQueues.delete(draftId);
+  });
+  return result;
+}
+
+async function rewriteGmailDraftNow({
   gmail,
   draftId,
   text,
   addAttachment,
   removeAttachmentId,
+  addAttachments = [],
+  removeAttachmentIds = [],
+  expectedVersion,
 }: {
   gmail: gmail_v1.Gmail;
   draftId: string;
   text?: DraftTextUpdate;
   addAttachment?: DraftAttachmentMetadata & { content: Buffer };
   removeAttachmentId?: string;
+  /** Several changes in the one rewrite, so a draft is never half-updated. */
+  addAttachments?: (DraftAttachmentMetadata & { content: Buffer })[];
+  removeAttachmentIds?: string[];
+  /** The draft's message id the caller saw; refuse if it has moved since. */
+  expectedVersion?: string;
 }) {
   const current = await getRequiredDraft(gmail, draftId);
+  if (expectedVersion !== undefined && current.id !== expectedVersion)
+    throw draftChanged();
   const parts = listGmailAttachmentParts(current.id, current.payload);
+  const adds = [...(addAttachment ? [addAttachment] : []), ...addAttachments];
+  const removed = new Set([
+    ...(removeAttachmentId ? [removeAttachmentId] : []),
+    ...removeAttachmentIds,
+  ]);
   if (
-    removeAttachmentId &&
-    !parts.some(({ attachment }) => attachment.id === removeAttachmentId)
+    [...removed].some(
+      (id) => !parts.some(({ attachment }) => attachment.id === id),
+    )
   )
     throw new SafeError("This file is no longer on the draft.");
   const kept = parts.filter(
     ({ attachment }) =>
-      attachment.id !== removeAttachmentId &&
-      attachment.id !== addAttachment?.id,
+      !removed.has(attachment.id) &&
+      !adds.some((added) => added.id === attachment.id),
   );
-  if (addAttachment)
-    assertDraftAttachmentLimits(
-      kept.map(({ attachment }) => attachment),
-      addAttachment.size,
-    );
+  const counted = kept.map(({ attachment }) => ({ size: attachment.size }));
+  for (const added of adds) {
+    assertDraftAttachmentLimits(counted, added.size);
+    counted.push({ size: added.size });
+  }
   const attachments = await readGmailAttachmentParts(gmail, kept);
-  if (addAttachment)
-    attachments.push(
-      toGmailMailAttachment(addAttachment, addAttachment.content),
-    );
+  for (const added of adds)
+    attachments.push(toGmailMailAttachment(added, added.content));
 
   const message = await buildMailMessage(
     draftMailOptions(current, attachments, text),
   );
+  // Reading the files took time; if the draft moved meanwhile, writing now
+  // would overwrite that change.
+  const latest = await getRequiredDraft(gmail, draftId);
+  if (latest.id !== current.id) throw draftChanged();
   await uploadGmailDraftMessage(
     gmail,
     { draftId, threadId: current.threadId },
@@ -250,6 +293,12 @@ async function getRequiredDraft(gmail: gmail_v1.Gmail, draftId: string) {
   const draft = await getDraft(draftId, gmail);
   if (!draft) throw draftNotFound();
   return draft;
+}
+
+function draftChanged() {
+  return new SafeError(
+    "The draft changed while it was being updated. Try again.",
+  );
 }
 
 function draftNotFound() {

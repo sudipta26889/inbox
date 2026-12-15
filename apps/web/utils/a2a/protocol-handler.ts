@@ -238,6 +238,18 @@ export async function handleMessageSend(
     throw new Error(`Unknown skill: ${skill}`);
   }
 
+  // A2A stores the raw input and echoes it from task.get, the stream and
+  // webhooks, so a signed attachment URL would leak there.
+  if (
+    MAIL_WRITE_MCP_TOOLS.has(skillDef.mcpTool) &&
+    input &&
+    ("attachments" in input || "removeAttachments" in input)
+  ) {
+    throw new Error(
+      `Skill '${skill}' does not take file attachments over A2A. Use the MCP send_email, create_draft or update_draft tools.`,
+    );
+  }
+
   // Deny writes at the point skills are dispatched, not per-skill. A peer
   // holding a write scope is still not the account owner.
   if (!isPeerReachableSkill(skill)) {
@@ -633,6 +645,12 @@ export async function handleContextGet(
     })),
   };
 }
+
+const MAIL_WRITE_MCP_TOOLS = new Set([
+  "send_email",
+  "create_draft",
+  "update_draft",
+]);
 
 /**
  * Get skill definition by name

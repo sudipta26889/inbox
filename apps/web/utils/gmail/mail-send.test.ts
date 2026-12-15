@@ -176,6 +176,89 @@ describe("sending a Gmail draft from the reader", () => {
     expect(drafts.send).not.toHaveBeenCalled();
   });
 
+  describe("a send with files", () => {
+    const withFile = {
+      to: "recipient@example.com",
+      subject: "Report",
+      messageHtml: "<p>See attached</p>",
+      attachments: [
+        {
+          filename: "report.pdf",
+          contentType: "application/pdf",
+          content: Buffer.from("report bytes"),
+        },
+      ],
+      replyToEmail: {
+        threadId: "thread-9",
+        headerMessageId: "<a@example.com>",
+      },
+    };
+
+    it("goes by media upload, with the thread and the whole MIME message", async () => {
+      const { gmail, messages } = createGmail();
+      (gmail as unknown as { context: unknown }).context = {
+        _options: { rootUrl: "https://gmail.example.test/" },
+      };
+      messages.get.mockResolvedValue({ data: { labelIds: ["INBOX"] } });
+
+      await sendEmailWithHtml(gmail, withFile);
+
+      const [params, options] = messages.send.mock.calls[0] as unknown as [
+        {
+          requestBody: { threadId?: string; raw?: string };
+          media: { mimeType: string; body: NodeJS.ReadableStream };
+        },
+        { rootUrl: string },
+      ];
+      expect(params.requestBody.raw).toBeUndefined();
+      expect(params.requestBody.threadId).toBe("thread-9");
+      expect(params.media.mimeType).toBe("message/rfc822");
+      expect(options.rootUrl).toBe("https://gmail.example.test/");
+      const chunks: Buffer[] = [];
+      for await (const chunk of params.media.body)
+        chunks.push(Buffer.from(chunk));
+      const mime = Buffer.concat(chunks).toString();
+      expect(mime).toContain("report.pdf");
+      expect(mime).toContain(Buffer.from("report bytes").toString("base64"));
+    });
+
+    it("gives every retry a fresh stream", async () => {
+      vi.useFakeTimers();
+      const { gmail, messages } = createGmail();
+      (gmail as unknown as { context: unknown }).context = {
+        _options: { rootUrl: "https://gmail.example.test/" },
+      };
+      messages.get.mockResolvedValue({ data: { labelIds: ["INBOX"] } });
+      messages.send
+        .mockRejectedValueOnce(Object.assign(new Error("rate"), { code: 429 }))
+        .mockResolvedValue({ data: { id: "sent-1", threadId: "thread-9" } });
+
+      const done = sendEmailWithHtml(gmail, withFile);
+      await vi.runAllTimersAsync();
+      await done;
+      vi.useRealTimers();
+
+      const bodies = messages.send.mock.calls.map(
+        (call) => (call[0] as { media: { body: unknown } }).media.body,
+      );
+      expect(bodies).toHaveLength(2);
+      expect(bodies[0]).not.toBe(bodies[1]);
+    });
+
+    it("keeps the raw JSON path when there are no files", async () => {
+      const { gmail, messages } = createGmail();
+      messages.get.mockResolvedValue({ data: { labelIds: ["INBOX"] } });
+
+      await sendEmailWithHtml(gmail, { ...withFile, attachments: undefined });
+
+      const [params] = messages.send.mock.calls[0] as unknown as [
+        { requestBody: { raw?: string }; media?: unknown },
+      ];
+      expect(params.requestBody.raw).toEqual(expect.any(String));
+      expect(params.media).toBeUndefined();
+    });
+  });
+
   it("carries the attachments of the message being forwarded", async () => {
     const { gmail, messages } = createGmail();
     messages.get.mockResolvedValue({

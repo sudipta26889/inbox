@@ -169,3 +169,29 @@ describe("handleMessageSend — plain-text answers need email:read", () => {
     expect(result).toMatchObject({ answer: "Two unread." });
   });
 });
+
+describe("handleMessageSend: file attachments", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each([
+    "attachments",
+    "removeAttachments",
+  ])("refuses %s on a mail-writing skill before any task row is written", async (key) => {
+    await expect(
+      handleMessageSend(authContext, {
+        contextId: "ctx_1",
+        skill: "email.send",
+        input: {
+          to: ["a@example.com"],
+          subject: "Hi",
+          body: "text",
+          [key]: [{ filename: "a.pdf", url: "https://files.example.com/a" }],
+        },
+      }),
+    ).rejects.toThrow("does not take file attachments");
+
+    expect(prisma.a2aTask.create).not.toHaveBeenCalled();
+  });
+});

@@ -820,6 +820,92 @@ describe("the masked cloud card", () => {
     );
   });
 
+  it("refuses a draft whose same-name, same-size file was swapped during approval", async () => {
+    const snapshot = (version: string) => ({
+      to: "jane@example.com",
+      bodyText: "Yes",
+      attachments: [{ filename: "report.pdf", size: 10 }],
+      version,
+    });
+    const read = vi
+      .fn()
+      .mockResolvedValueOnce(snapshot("message-1"))
+      .mockResolvedValueOnce(snapshot("message-2"));
+
+    await expect(
+      approveDraftSend({
+        provider: "gmail",
+        gate: { emailAccountId: "acct-1" },
+        read,
+      }),
+    ).rejects.toThrow("the draft changed while it was waiting for approval");
+  });
+
+  describe("card edits", () => {
+    const editedCard = () =>
+      mockRunApprovalLoop.mockImplementation(async ({ toolArgs }) => ({
+        action: "APPROVED",
+        approvedArgs: { ...toolArgs, subject: "Edited on the card" },
+      }));
+    const snapshot = (version: string) => ({
+      to: "jane@example.com",
+      subject: "Original",
+      bodyText: "Yes",
+      attachments: [{ filename: "report.pdf", size: 10 }],
+      version,
+    });
+
+    it("hands the approved version to the rewrite", async () => {
+      editedCard();
+      const update = vi.fn().mockResolvedValue(undefined);
+
+      await approveDraftSend({
+        provider: "gmail",
+        gate: { emailAccountId: "acct-1" },
+        read: async () => snapshot("message-1"),
+        update,
+      });
+
+      expect(update).toHaveBeenCalledWith(
+        expect.objectContaining({ subject: "Edited on the card" }),
+        "message-1",
+      );
+    });
+
+    it("refuses an Outlook draft whose files changed during the edit", async () => {
+      editedCard();
+      const read = vi
+        .fn()
+        .mockResolvedValueOnce(snapshot("att-1"))
+        .mockResolvedValueOnce(snapshot("att-1"))
+        .mockResolvedValueOnce(snapshot("att-2"));
+
+      await expect(
+        approveDraftSend({
+          provider: "outlook",
+          gate: { emailAccountId: "acct-1" },
+          read,
+          update: vi.fn().mockResolvedValue(undefined),
+        }),
+      ).rejects.toThrow("the draft changed while it was waiting for approval");
+    });
+  });
+
+  it("keeps the draft version off the card", async () => {
+    await approveDraftSend({
+      provider: "gmail",
+      gate: { emailAccountId: "acct-1" },
+      read: async () => ({
+        to: "jane@example.com",
+        bodyText: "Yes",
+        attachments: [],
+        version: "secret-version-id",
+      }),
+    });
+
+    expect(JSON.stringify(call())).not.toContain("secret-version-id");
+  });
+
   it.each([
     [{ to: "so***@example.com" }],
     [{ to: "so***@other.com" }],

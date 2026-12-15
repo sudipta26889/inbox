@@ -360,6 +360,12 @@ export type DraftSnapshot = {
   attachments: AttachmentInfo[];
   threadId?: string;
   isReply?: boolean;
+  /**
+   * Changes whenever the provider rewrites the draft (Gmail: the draft's message
+   * id; Outlook: its attachment ids), so a same-name, same-size file swap is
+   * caught. Part of the before/after comparison only; never shown on the card.
+   */
+  version?: string;
 };
 
 /**
@@ -380,22 +386,31 @@ export async function approveDraftSend({
   provider: "gmail" | "outlook";
   gate: SendGate;
   read: () => Promise<DraftSnapshot>;
-  update?: (changes: {
-    to?: string;
-    cc?: string;
-    bcc?: string;
-    subject?: string;
-    messageHtml?: string;
-  }) => Promise<void>;
+  /**
+   * Writes the card's edits. `approvedVersion` is the draft version the
+   * reviewer saw; a provider that rewrites the whole draft must refuse if the
+   * draft is no longer that version.
+   */
+  update?: (
+    changes: {
+      to?: string;
+      cc?: string;
+      bcc?: string;
+      subject?: string;
+      messageHtml?: string;
+    },
+    approvedVersion?: string,
+  ) => Promise<void>;
 }): Promise<DraftSnapshot | null> {
   // No gate, no extra draft reads: the send behaves exactly as before.
   if (!gateRequired()) return null;
   const before = await read();
+  const { version: _version, ...shown } = before;
   const edits = await requireSendApproval({
     operation: "send_draft",
     provider,
     ...gate,
-    ...before,
+    ...shown,
   });
   const after = await read();
   if (hashOf(after) !== hashOf(before))
@@ -408,13 +423,22 @@ export async function approveDraftSend({
     throw new SendNotApprovedError(
       "Email not sent: this draft can't take edits from the approval card. Edit it in Inbox and send it again.",
     );
-  await update({
-    to: edits.to,
-    cc: edits.cc,
-    bcc: edits.bcc,
-    subject: edits.subject,
-    messageHtml: editedHtml(edits),
-  });
+  await update(
+    {
+      to: edits.to,
+      cc: edits.cc,
+      bcc: edits.bcc,
+      subject: edits.subject,
+      messageHtml: editedHtml(edits),
+    },
+    before.version,
+  );
+  // Outlook patches in place, so its files (the version) must be unchanged.
+  // A Gmail rewrite makes a new message id and checks the version itself.
+  if (provider === "outlook" && (await read()).version !== before.version)
+    throw new SendNotApprovedError(
+      "Email not sent: the draft changed while it was waiting for approval. Send it again to approve the new version.",
+    );
   return before;
 }
 

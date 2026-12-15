@@ -19,6 +19,22 @@ import { isRedisConfigured } from "@/utils/redis/configured";
 import type { McpToolContext } from "./registry";
 
 vi.mock("server-only", () => ({}));
+
+const { mockFetch } = vi.hoisted(() => ({ mockFetch: vi.fn() }));
+vi.mock("@/utils/mcp/safe-fetch", () => ({
+  safeAllowlistedHostFetch: mockFetch,
+}));
+vi.mock("@/env", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/env")>();
+  return {
+    env: new Proxy(original.env, {
+      get: (target, key) =>
+        key === "MCP_ATTACHMENT_URL_HOSTS"
+          ? "files.example.com"
+          : Reflect.get(target, key),
+    }),
+  };
+});
 vi.mock("@/utils/prisma");
 vi.mock("@/utils/redis", () => ({ redis: { set: vi.fn() } }));
 vi.mock("@/utils/redis/configured", () => ({
@@ -51,6 +67,7 @@ const providerGetDraftStatus = vi.fn();
 const providerSendEmailWithHtml = vi.fn();
 const providerSendDraft = vi.fn();
 const providerGetMessage = vi.fn();
+const providerGetDraftAttachments = vi.fn();
 vi.mock("@/utils/email/provider", () => ({
   createEmailProvider: vi.fn(async () => ({
     createDraft: providerCreateDraft,
@@ -62,6 +79,7 @@ vi.mock("@/utils/email/provider", () => ({
     sendEmailWithHtml: providerSendEmailWithHtml,
     sendDraft: providerSendDraft,
     getMessage: providerGetMessage,
+    getDraftAttachments: providerGetDraftAttachments,
   })),
 }));
 
@@ -136,6 +154,74 @@ describe("sendEmail", () => {
       messageId: "msg-1",
       threadId: "thread-1",
     });
+  });
+
+  it("passes content and url files to the provider as base64", async () => {
+    prisma.emailAccount.findUnique.mockResolvedValue(googleAccount as never);
+    mockFetch.mockResolvedValue(
+      new Response("%PDF", {
+        status: 200,
+        headers: { "content-type": "application/pdf" },
+      }),
+    );
+
+    await sendEmail(context, {
+      to: ["a@example.com"],
+      subject: "Files",
+      body: "see attached",
+      attachments: [
+        { filename: "a.txt", content: Buffer.from("hi").toString("base64") },
+        { filename: "b.pdf", url: "https://files.example.com/b?sig=zzz" },
+      ],
+    });
+
+    const body = providerSendEmailWithHtml.mock.calls[0]![0];
+    expect(body.attachments).toEqual([
+      {
+        filename: "a.txt",
+        contentType: "application/octet-stream",
+        content: Buffer.from("hi").toString("base64"),
+        size: 2,
+      },
+      {
+        filename: "b.pdf",
+        contentType: "application/pdf",
+        content: Buffer.from("%PDF").toString("base64"),
+        size: 4,
+      },
+    ]);
+  });
+
+  it("sends nothing when one file cannot be fetched", async () => {
+    prisma.emailAccount.findUnique.mockResolvedValue(googleAccount as never);
+    mockFetch.mockResolvedValue(new Response("nope", { status: 404 }));
+
+    await expect(
+      sendEmail(context, {
+        to: ["a@example.com"],
+        subject: "Files",
+        body: "see attached",
+        attachments: [
+          { filename: "a.txt", content: Buffer.from("hi").toString("base64") },
+          { filename: "b.pdf", url: "https://files.example.com/b" },
+        ],
+      }),
+    ).rejects.toThrow("404");
+    expect(providerSendEmailWithHtml).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing when a file is invalid", async () => {
+    prisma.emailAccount.findUnique.mockResolvedValue(googleAccount as never);
+
+    await expect(
+      sendEmail(context, {
+        to: ["a@example.com"],
+        subject: "Files",
+        body: "see attached",
+        attachments: [{ filename: "a.txt" }],
+      }),
+    ).rejects.toThrow("exactly one");
+    expect(providerSendEmailWithHtml).not.toHaveBeenCalled();
   });
 
   it("refuses a 'from' account the caller cannot access, sending nothing", async () => {
@@ -333,6 +419,28 @@ describe("createDraft", () => {
     expect(attachments[0].content.toString()).toBe("hello world");
   });
 
+  it("downloads a url attachment for a draft", async () => {
+    mockFetch.mockResolvedValue(
+      new Response("data", {
+        status: 200,
+        headers: { "content-type": "image/png" },
+      }),
+    );
+
+    await createDraft(context, {
+      to: ["a@example.com"],
+      subject: "Report",
+      body: "attached",
+      attachments: [
+        { filename: "pic.png", url: "https://files.example.com/pic.png" },
+      ],
+    });
+
+    const { attachments } = providerCreateDraft.mock.calls[0]![0];
+    expect(attachments[0].contentType).toBe("image/png");
+    expect(attachments[0].content.toString()).toBe("data");
+  });
+
   it("defaults the content type when the agent omits it", async () => {
     await createDraft(context, {
       to: ["a@example.com"],
@@ -373,6 +481,170 @@ describe("updateDraft", () => {
     await updateDraft(context, { draftId: "draft-1", body: "" });
 
     expect(providerUpdateDraft.mock.calls[0]![1].messageHtml).toBe("");
+  });
+
+  describe("files", () => {
+    const file = (id: string, filename: string, size = 100, extra = {}) => ({
+      id,
+      filename,
+      mimeType: "application/pdf",
+      size,
+      disposition: "attachment" as const,
+      messageId: "msg-1",
+      providerAttachmentId: id,
+      ...extra,
+    });
+    const onDraft = (...files: ReturnType<typeof file>[]) =>
+      providerGetDraftAttachments.mockResolvedValue({
+        messageId: "msg-1",
+        attachments: files,
+      });
+    const b64 = (text: string) => Buffer.from(text).toString("base64");
+
+    it("adds files in the same update as the text", async () => {
+      onDraft(file("1", "old.pdf"));
+
+      await updateDraft(context, {
+        draftId: "draft-1",
+        body: "new text",
+        attachments: [{ filename: "new.txt", content: b64("hi") }],
+      });
+
+      expect(providerUpdateDraft).toHaveBeenCalledTimes(1);
+      const changes = providerUpdateDraft.mock.calls[0]![1];
+      expect(changes.messageHtml).toBe("new text");
+      expect(changes.addAttachments).toEqual([
+        {
+          filename: "new.txt",
+          contentType: "application/octet-stream",
+          content: Buffer.from("hi"),
+        },
+      ]);
+      expect(changes.removeAttachmentIds).toBeUndefined();
+    });
+
+    it("removes every file with that name, never an inline image", async () => {
+      onDraft(
+        file("1", "a.pdf"),
+        file("2", "a.pdf"),
+        file("3", "keep.pdf"),
+        file("4", "a.pdf", 10, { disposition: "inline", contentId: "cid" }),
+      );
+
+      await updateDraft(context, {
+        draftId: "draft-1",
+        removeAttachments: ["a.pdf"],
+      });
+
+      expect(providerUpdateDraft.mock.calls[0]![1].removeAttachmentIds).toEqual(
+        ["1", "2"],
+      );
+    });
+
+    it("replaces a file named in both lists", async () => {
+      onDraft(file("1", "a.pdf"));
+
+      await updateDraft(context, {
+        draftId: "draft-1",
+        attachments: [{ filename: "a.pdf", content: b64("v2") }],
+        removeAttachments: ["a.pdf"],
+      });
+
+      const changes = providerUpdateDraft.mock.calls[0]![1];
+      expect(changes.removeAttachmentIds).toEqual(["1"]);
+      expect(changes.addAttachments).toHaveLength(1);
+    });
+
+    it("names the current files for an unknown name and changes nothing", async () => {
+      onDraft(file("1", "a.pdf"), file("2", "b.pdf"));
+
+      await expect(
+        updateDraft(context, {
+          draftId: "draft-1",
+          body: "text",
+          removeAttachments: ["nope.pdf"],
+        }),
+      ).rejects.toThrow(/"nope.pdf".*"a.pdf", "b.pdf"/);
+      expect(providerUpdateDraft).not.toHaveBeenCalled();
+    });
+
+    it("counts the files that stay against the 15 MB total", async () => {
+      onDraft(file("1", "big.bin", 10 * 1024 * 1024));
+
+      await expect(
+        updateDraft(context, {
+          draftId: "draft-1",
+          attachments: [
+            {
+              filename: "more.bin",
+              content: Buffer.alloc(6 * 1024 * 1024).toString("base64"),
+            },
+          ],
+        }),
+      ).rejects.toThrow("total 15 MB");
+      expect(providerUpdateDraft).not.toHaveBeenCalled();
+    });
+
+    it("lets a removed file's size go before the total is checked", async () => {
+      onDraft(file("1", "big.bin", 10 * 1024 * 1024));
+
+      await updateDraft(context, {
+        draftId: "draft-1",
+        attachments: [
+          {
+            filename: "more.bin",
+            content: Buffer.alloc(6 * 1024 * 1024).toString("base64"),
+          },
+        ],
+        removeAttachments: ["big.bin"],
+      });
+
+      expect(providerUpdateDraft).toHaveBeenCalledTimes(1);
+    });
+
+    it("removes a file from a draft that is already over the limits", async () => {
+      onDraft(
+        ...Array.from({ length: 12 }, (_, i) =>
+          file(String(i), `f${i}.bin`, 2 * 1024 * 1024),
+        ),
+      );
+
+      await updateDraft(context, {
+        draftId: "draft-1",
+        removeAttachments: ["f0.bin"],
+      });
+
+      expect(providerUpdateDraft.mock.calls[0]![1].removeAttachmentIds).toEqual(
+        ["0"],
+      );
+    });
+
+    it("does not read the draft's files for a text-only update", async () => {
+      await updateDraft(context, { draftId: "draft-1", body: "x" });
+
+      expect(providerGetDraftAttachments).not.toHaveBeenCalled();
+    });
+
+    it("returns the draft's resulting files", async () => {
+      onDraft(file("1", "a.pdf"));
+      providerGetDraft.mockResolvedValue({
+        id: "msg-2",
+        draftId: "draft-1",
+        threadId: "thread-1",
+        attachments: [
+          { filename: "a.pdf", mimeType: "application/pdf", size: 100 },
+        ],
+      });
+
+      const result = await updateDraft(context, {
+        draftId: "draft-1",
+        attachments: [{ filename: "n.txt", content: b64("x") }],
+      });
+
+      expect(result.attachments).toEqual([
+        { filename: "a.pdf", mimeType: "application/pdf", size: 100 },
+      ]);
+    });
   });
 
   it("requires a draftId", async () => {

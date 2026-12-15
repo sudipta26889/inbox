@@ -161,6 +161,8 @@ export async function sendDraft(
         })),
         threadId: draft?.threadId,
         isReply: !!draft?.headers?.["in-reply-to"],
+        // Every drafts.update makes a new message id.
+        version: draft?.id,
       };
     },
   });

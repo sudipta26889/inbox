@@ -862,6 +862,13 @@ export class OutlookProvider implements EmailProvider {
       to?: string;
       cc?: string;
       bcc?: string;
+      addAttachments?: {
+        filename: string;
+        contentType: string;
+        content: Buffer;
+      }[];
+      removeAttachmentIds?: string[];
+      expectedVersion?: string;
     },
   ): Promise<void> {
     this.logger.info("Updating draft", { draftId });
@@ -894,6 +901,23 @@ export class OutlookProvider implements EmailProvider {
           .patch(body),
       this.logger,
     );
+
+    // Adds first, so a failed upload never leaves the draft without the file
+    // it had. addAttachmentsToDraft switches to an upload session for 3 MB+.
+    if (params.addAttachments?.length)
+      await addAttachmentsToDraft({
+        client: this.client,
+        draftId,
+        attachments: params.addAttachments,
+        logger: this.logger,
+      });
+    for (const attachmentId of params.removeAttachmentIds ?? [])
+      await removeOutlookDraftAttachment({
+        client: this.client,
+        draftId,
+        attachmentId,
+        logger: this.logger,
+      });
 
     this.logger.info("Draft updated", { draftId });
   }

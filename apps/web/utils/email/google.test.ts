@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { auth, gmail_v1 } from "@googleapis/gmail";
 import type { EmailThread } from "@/utils/email/types";
 import type { ParsedMessage } from "@/utils/types";
@@ -1095,6 +1095,11 @@ describe("GmailProvider.createDraft", () => {
 });
 
 describe("GmailProvider.updateDraft", () => {
+  // The rewrite reads the draft twice, so these stubs must outlive one read.
+  beforeEach(() => {
+    gmailDraftMock.getDraft.mockReset();
+  });
+
   it("does not write a draft that has been sent or deleted", async () => {
     const update = vi.fn();
     const provider = new GmailProvider({
@@ -1120,7 +1125,7 @@ describe("GmailProvider.updateDraft", () => {
     client.users.drafts.update = update;
     client.users.messages.attachments.get = get;
     const provider = new GmailProvider(client);
-    gmailDraftMock.getDraft.mockResolvedValueOnce({
+    gmailDraftMock.getDraft.mockResolvedValue({
       ...createParsedMessage({
         id: "draft-message-1",
         internalDate: "1000",
@@ -1211,7 +1216,7 @@ describe("GmailProvider.updateDraft", () => {
     } as any);
     const subject = "Re: ok but you NEED to share your secrets 👀🔍";
 
-    gmailDraftMock.getDraft.mockResolvedValueOnce(
+    gmailDraftMock.getDraft.mockResolvedValue(
       createParsedMessage({
         id: "draft-message-1",
         internalDate: "1000",

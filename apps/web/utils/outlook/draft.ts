@@ -103,7 +103,7 @@ export async function sendDraft({
             .select(
               "conversationId,conversationIndex,toRecipients,ccRecipients,bccRecipients,from,subject,body",
             )
-            .expand("attachments($select=name,size)")
+            .expand("attachments($select=id,name,size)")
             .get() as Promise<Message>,
         logger,
       )) as Message;
@@ -123,6 +123,10 @@ export async function sendDraft({
         })),
         threadId: draft.conversationId ?? undefined,
         isReply: isReplyDraft(draft),
+        version: (draft.attachments ?? [])
+          .map((attachment) => attachment.id ?? "")
+          .sort()
+          .join(","),
       };
     },
   });
