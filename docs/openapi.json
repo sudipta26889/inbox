@@ -2724,6 +2724,30 @@
                         "type": "string"
                       }
                     },
+                    "cc": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "message_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "in_reply_to": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "references": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "subject": {
                       "type": "string"
                     },
@@ -2779,6 +2803,10 @@
                     "thread_id",
                     "from",
                     "to",
+                    "cc",
+                    "message_id",
+                    "in_reply_to",
+                    "references",
                     "subject",
                     "snippet",
                     "labels",
