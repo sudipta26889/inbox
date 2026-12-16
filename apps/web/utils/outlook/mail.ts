@@ -23,12 +23,17 @@ import type { Logger } from "@/utils/logger";
 import type { SendEmailOptions } from "@/utils/email/types";
 import {
   applySendEdits,
-  type AttachmentInfo,
-  isSendGateOn,
   requireSendApproval,
   SendNotApprovedError,
   type SendGate,
 } from "@/utils/mail/send-approval";
+import {
+  attachmentBytes,
+  mailboxAttachmentInfo,
+  mailerAttachmentInfo,
+} from "@/utils/mail/attachment-info";
+import { listOutlookDraftAttachments } from "@/utils/outlook/draft-attachments";
+import { getOutlookAttachmentStream } from "@/utils/outlook/attachment";
 
 type GraphRecipient = {
   emailAddress: { address: string; name?: string };
@@ -65,10 +70,9 @@ export async function sendEmailWithHtml(
     subject: proposed.subject,
     bodyHtml: proposed.messageHtml,
     attachments: mailerAttachmentInfo(proposed.attachments),
-    forwardedAttachments:
-      forwardedMessageId && isSendGateOn()
-        ? await listMessageAttachments(client, forwardedMessageId, logger)
-        : undefined,
+    forwardedAttachments: forwardedMessageId
+      ? () => sourceMessageAttachments(client, forwardedMessageId, logger)
+      : undefined,
     threadId: proposed.replyToEmail?.threadId,
     isReply: !!proposed.replyToEmail?.messageId,
   });
@@ -277,9 +281,8 @@ export async function forwardEmail(
     bcc: options.bcc,
     subject: forwardEmailSubject(message.headers.subject),
     bodyHtml: forwardHtml,
-    forwardedAttachments: isSendGateOn()
-      ? await listMessageAttachments(client, options.messageId, logger)
-      : undefined,
+    forwardedAttachments: () =>
+      sourceMessageAttachments(client, options.messageId, logger),
     threadId: message.threadId,
   });
   const toRecipients = buildGraphRecipients(edits.to ?? options.to);
@@ -777,9 +780,7 @@ export async function addAttachmentsToDraft({
   if (!draftId) return;
 
   for (const attachment of attachments) {
-    const result = getAttachmentContent(attachment.content);
-    if (!result) continue;
-    const { buffer, base64 } = result;
+    const buffer = attachmentBytes(attachment);
     if (buffer.length <= MAX_GRAPH_ATTACHMENT_SIZE_BYTES) {
       await withMicrosoftGraphWriteRetry(
         () =>
@@ -788,9 +789,9 @@ export async function addAttachmentsToDraft({
             .api(`/me/messages/${draftId}/attachments`)
             .post({
               "@odata.type": "#microsoft.graph.fileAttachment",
-              name: attachment.filename || "attachment.pdf",
+              name: attachment.filename || "attachment",
               contentType: attachment.contentType || "application/octet-stream",
-              contentBytes: base64 ?? buffer.toString("base64"),
+              contentBytes: buffer.toString("base64"),
               ...(attachment.cid
                 ? { contentId: attachment.cid, isInline: true }
                 : {}),
@@ -811,14 +812,6 @@ export async function addAttachmentsToDraft({
   }
 }
 
-function getAttachmentContent(
-  content: Attachment["content"],
-): { buffer: Buffer; base64: string | null } | null {
-  if (Buffer.isBuffer(content)) return { buffer: content, base64: null };
-  if (typeof content === "string") return decodeAttachmentString(content);
-  return null;
-}
-
 function assertGraphAttachmentSizeSupported({
   attachment,
   content,
@@ -832,31 +825,6 @@ function assertGraphAttachmentSizeSupported({
     `Outlook attachments larger than 150 MB are not supported: ${
       attachment.filename || "attachment"
     }`,
-  );
-}
-
-function decodeAttachmentString(content: string): {
-  buffer: Buffer;
-  base64: string | null;
-} {
-  const normalized = content.trim().replace(/\s+/g, "");
-  if (looksLikeBase64(normalized)) {
-    const decoded = Buffer.from(normalized, "base64");
-    if (isCanonicalBase64Match(normalized, decoded)) {
-      return { buffer: decoded, base64: normalized };
-    }
-  }
-
-  return { buffer: Buffer.from(content, "utf8"), base64: null };
-}
-
-function looksLikeBase64(value: string) {
-  return value.length > 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(value);
-}
-
-function isCanonicalBase64Match(value: string, decoded: Buffer) {
-  return (
-    decoded.toString("base64").replace(/=+$/u, "") === value.replace(/=+$/u, "")
   );
 }
 
@@ -881,7 +849,7 @@ async function uploadAttachmentViaSession({
         .post({
           AttachmentItem: {
             attachmentType: "file",
-            name: attachment.filename || "attachment.pdf",
+            name: attachment.filename || "attachment",
             contentType: attachment.contentType || "application/octet-stream",
             size: content.length,
             ...(attachment.cid
@@ -907,36 +875,19 @@ async function uploadAttachmentViaSession({
   });
 }
 
-function mailerAttachmentInfo(
-  attachments: Attachment[] | undefined,
-): AttachmentInfo[] {
-  return (attachments ?? []).map((attachment) => ({
-    filename:
-      typeof attachment.filename === "string" ? attachment.filename : "",
-    size: Buffer.isBuffer(attachment.content)
-      ? attachment.content.length
-      : undefined,
-  }));
-}
-
-// A forward copies the source message's files, so the card names them.
-async function listMessageAttachments(
+// A forward copies the source message's files, so the card shows them.
+async function sourceMessageAttachments(
   client: OutlookClient,
   messageId: string,
   logger: Logger,
-): Promise<AttachmentInfo[]> {
-  const response: { value?: { name?: string | null; size?: number | null }[] } =
-    await withMicrosoftGraphRetry(
-      () =>
-        client
-          .getClient()
-          .api(`/me/messages/${messageId}/attachments`)
-          .select("name,size")
-          .get(),
-      logger,
-    );
-  return (response.value ?? []).map((attachment) => ({
-    filename: attachment.name ?? "",
-    size: attachment.size ?? undefined,
-  }));
+) {
+  const files = await listOutlookDraftAttachments({
+    client,
+    draftId: messageId,
+    logger,
+  });
+  if (!files) throw new SafeError("Could not find the forwarded message.");
+  return mailboxAttachmentInfo(files, (sourceId, attachmentId) =>
+    getOutlookAttachmentStream(client, sourceId, attachmentId),
+  );
 }

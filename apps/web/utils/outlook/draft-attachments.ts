@@ -7,6 +7,7 @@ import type { DraftAttachment } from "@/utils/email/types";
 import { isOutlookItemNotFoundError } from "@/utils/error";
 import type { Logger } from "@/utils/logger";
 import type { OutlookClient } from "@/utils/outlook/client";
+import { resolveMicrosoftGraphNextLink } from "@/utils/outlook/page-token";
 import {
   withMicrosoftGraphRetry,
   withMicrosoftGraphWriteRetry,
@@ -25,17 +26,29 @@ export async function listOutlookDraftAttachments({
   logger: Logger;
 }): Promise<DraftAttachment[] | null> {
   try {
-    const response: { value?: FileAttachment[] } =
-      await withMicrosoftGraphRetry(
+    const files: FileAttachment[] = [];
+    let nextLink: string | undefined;
+    do {
+      const link = nextLink;
+      const response: {
+        value?: FileAttachment[];
+        "@odata.nextLink"?: string;
+      } = await withMicrosoftGraphRetry(
         () =>
-          client
-            .getClient()
-            .api(`/me/messages/${encodeURIComponent(draftId)}/attachments`)
-            .select(ATTACHMENT_FIELDS)
-            .get(),
+          link
+            ? client.getClient().api(link).get()
+            : client
+                .getClient()
+                .api(`/me/messages/${encodeURIComponent(draftId)}/attachments`)
+                .select(ATTACHMENT_FIELDS)
+                .get(),
         logger,
       );
-    return (response.value ?? []).flatMap((attachment) =>
+      files.push(...(response.value ?? []));
+      nextLink =
+        resolveMicrosoftGraphNextLink(response["@odata.nextLink"]) ?? undefined;
+    } while (nextLink);
+    return files.flatMap((attachment) =>
       attachment.id
         ? [toDraftAttachment(draftId, { ...attachment, id: attachment.id })]
         : [],
@@ -161,5 +174,14 @@ function toDraftAttachment(
     ...(contentId ? { contentId } : {}),
     messageId: draftId,
     providerAttachmentId: attachment.id,
+    ...unopenable(attachment),
   };
+}
+
+// Graph names the subtype of anything that isn't a plain file.
+function unopenable(attachment: FileAttachment) {
+  const type = (attachment as { "@odata.type"?: string })["@odata.type"];
+  if (type?.endsWith("itemAttachment")) return { unopenable: "item" as const };
+  if (type?.endsWith("referenceAttachment"))
+    return { unopenable: "reference" as const };
 }

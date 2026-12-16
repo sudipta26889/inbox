@@ -337,6 +337,7 @@ describe("sendEmailWithHtml", () => {
           {
             filename: "lease.pdf",
             content: base64Content,
+            encoding: "base64",
             contentType: "application/pdf",
           },
         ],

@@ -146,4 +146,28 @@ describe("Outlook draft attachments", () => {
       },
     ]);
   });
+
+  it("lists the files on every page", async () => {
+    request.get
+      .mockResolvedValueOnce({
+        value: [{ id: "a-1", name: "one.pdf" }],
+        "@odata.nextLink":
+          "https://graph.microsoft.com/v1.0/me/messages/draft-1/attachments?$skip=1",
+      })
+      .mockResolvedValueOnce({ value: [{ id: "a-2", name: "two.pdf" }] });
+
+    const listed = await listOutlookDraftAttachments({
+      client,
+      draftId: "draft-1",
+      logger,
+    });
+
+    expect(listed?.map((file) => file.filename)).toEqual([
+      "one.pdf",
+      "two.pdf",
+    ]);
+    expect(api).toHaveBeenLastCalledWith(
+      expect.stringContaining("/me/messages/draft-1/attachments?$skip=1"),
+    );
+  });
 });

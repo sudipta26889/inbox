@@ -13,6 +13,19 @@ import {
 import { SafeError } from "@/utils/error";
 import prisma from "@/utils/prisma";
 import { redis } from "@/utils/redis";
+import { isEmailProviderRateLimitError } from "@/utils/email/is-provider-rate-limit-error";
+import { env } from "@/env";
+import {
+  approvalViewId,
+  holdApprovalFiles,
+} from "@/utils/mail/approval-attachments";
+import {
+  type AttachmentInfo,
+  AttachmentsTooLargeError,
+  hashAttachments,
+  mailboxAttachmentInfo,
+  payloadAttachments,
+} from "@/utils/mail/attachment-info";
 import { textToHtmlParagraphs } from "@/utils/string";
 import {
   type CardBody,
@@ -23,7 +36,7 @@ import {
 import { scheduleEmailBody } from "@/utils/actions/scheduled-email.validation";
 import { MAIL_MUTATION_RETRY_WINDOW_MS } from "@/utils/email/send-operation-policy";
 import type { SendEmailBody } from "@/utils/types/mail";
-import type { EmailProvider } from "@/utils/email/types";
+import type { DraftAttachment, EmailProvider } from "@/utils/email/types";
 
 const logger = createScopedLogger("send-approval");
 
@@ -63,8 +76,11 @@ export type SendApprovalRequest = {
   bodyHtml?: string;
   /** Files this send carries (payload or mailbox draft). */
   attachments?: AttachmentInfo[];
-  /** Files a forward copies from its (immutable) source message. */
-  forwardedAttachments?: AttachmentInfo[];
+  /**
+   * Files a forward copies from its (immutable) source message. A function
+   * when listing them costs a provider call that may not be needed.
+   */
+  forwardedAttachments?: AttachmentInfo[] | (() => Promise<AttachmentInfo[]>);
   threadId?: string;
   isReply?: boolean;
   /** When a scheduled email goes out, so the reviewer approves the time too. */
@@ -78,8 +94,6 @@ export type SendApprovalRequest = {
   /** Proof this exact send was approved before it was committed. */
   approval?: SendApproval;
 };
-
-export type AttachmentInfo = { filename: string; size?: number };
 
 /**
  * What the reviewer changed on the card. Only recipients, subject and body
@@ -100,12 +114,16 @@ export type SendEdits = {
  * no gate is configured). Only this module creates one, and it is checked by
  * object identity, so no request body, tool argument or JSON payload can forge
  * it: there is no bypass flag to set. It is bound to the recipients, subject
- * and attachments that were approved, so it cannot carry a different email.
+ * and attached bytes that were approved, so it cannot carry a different email.
  */
 export type SendApproval = {
   readonly emailAccountId: string;
   readonly operationId: string;
   readonly fingerprint: string;
+  /** Approved without file hashes, so only file names can be compared. */
+  readonly namesOnly: boolean;
+  /** Hash of the forwarded files' keys, when they were recorded. */
+  readonly forwarded?: string;
 };
 
 /** What a provider send function needs to call the gate. */
@@ -138,6 +156,16 @@ const CARD_BODY_MAX_CHARS = 100_000;
 // The gateway rejects metadata values over 500 characters.
 const METADATA_VALUE_MAX_CHARS = 500;
 const EDITABLE_FIELDS = ["to", "cc", "bcc", "subject", "body"] as const;
+// How the dashboard renders a tool arg; only markdown keeps line breaks.
+const CARD_FIELD_TYPES: Record<string, string> = {
+  attachments_link: "url",
+  body: "markdown",
+  notices: "markdown",
+  signature: "markdown",
+  quoted_history: "markdown",
+  attachments: "json",
+  forwardedAttachments: "json",
+};
 
 export async function requireSendApproval(
   request: SendApprovalRequest,
@@ -145,7 +173,8 @@ export async function requireSendApproval(
   if (!gateRequired()) return {};
 
   if (isIssuedApproval(request.approval, request.emailAccountId)) {
-    if (request.approval.fingerprint === sendFingerprint(request)) {
+    const checked = await compareWithApproval(request, request.approval);
+    if (checked.matches) {
       logger.info("DharaHIL: send was approved before it was committed", {
         operation: request.operation,
         operationId: request.approval.operationId,
@@ -156,9 +185,10 @@ export async function requireSendApproval(
       operation: request.operation,
       operationId: request.approval.operationId,
     });
+    return (await askReviewer(checked.request)).edits;
   }
 
-  return askReviewer(request);
+  return (await askReviewer(request)).edits;
 }
 
 /**
@@ -188,17 +218,22 @@ export async function approveSendOperation({
   approval: SendApproval;
   edits: SendEdits;
   attachments: AttachmentInfo[];
+  forwardedAttachments?: AttachmentInfo[];
 }> {
-  const approve = (edits: SendEdits, attachments: AttachmentInfo[]) => ({
+  const approve = ({ edits, attachments, forwardedAttachments }: Approved) => ({
     approval: issueApproval(
       request.emailAccountId,
       request.operationId,
-      sendFingerprint({ ...request, ...edits, attachments }),
+      { ...request, ...edits },
+      attachments,
+      forwardedAttachments,
     ),
     edits,
     attachments,
+    forwardedAttachments,
   });
-  if (!gateRequired()) return approve({}, request.attachments ?? []);
+  if (!gateRequired())
+    return approve({ edits: {}, attachments: request.attachments ?? [] });
 
   const remembered = await recallSendApproval(
     request.emailAccountId,
@@ -210,18 +245,16 @@ export async function approveSendOperation({
       operation: request.operation,
       operationId: request.operationId,
     });
-    return approve(remembered.edits, remembered.attachments);
+    return approve(remembered);
   }
 
   const files = loadAttachments ? await loadAttachments() : {};
-  const full = { ...request, ...files };
-  const edits = await askReviewer(full);
-  const attachments = full.attachments ?? [];
+  const asked = await askReviewer({ ...request, ...files });
   await rememberApproval(
     approvalMemoKey(request.emailAccountId, request.operationId, payloadHash),
-    { edits, attachments },
+    asked,
   );
-  return approve(edits, attachments);
+  return approve(asked);
 }
 
 /** The edits a remembered approval carried, or null if none is remembered. */
@@ -229,15 +262,19 @@ export async function recallSendApproval(
   emailAccountId: string,
   operationId: string,
   payloadHash: string,
-): Promise<ApprovalMemo | null> {
+): Promise<Approved | null> {
   if (!gateRequired()) return null;
   try {
-    const value = await redis.get<ApprovalMemo | string>(
+    const value = await redis.get<Approved | string>(
       approvalMemoKey(emailAccountId, operationId, payloadHash),
     );
     if (value === null || value === undefined) return null;
     const memo = typeof value === "string" ? JSON.parse(value) : value;
-    return { edits: memo.edits ?? {}, attachments: memo.attachments ?? [] };
+    return {
+      edits: memo.edits ?? {},
+      attachments: memo.attachments ?? [],
+      forwardedAttachments: memo.forwardedAttachments,
+    };
   } catch (error) {
     // A lost memo costs one extra card, never a skipped one.
     logger.warn("Could not read the approval memo; asking again", { error });
@@ -253,7 +290,7 @@ export async function rememberApprovedPayload(
   emailAccountId: string,
   operationId: string,
   payloadHash: string,
-  memo: ApprovalMemo,
+  memo: Approved,
 ) {
   await rememberApproval(
     approvalMemoKey(emailAccountId, operationId, payloadHash),
@@ -304,15 +341,21 @@ export async function approvalFromScheduledEmail({
     mutationId,
     row.payloadHash,
   );
+  let attachments = memo?.attachments ?? [];
+  // Nothing recorded, or recorded without hashes: the stored payload is the
+  // approved record. A mailbox draft's files aren't in it, so those stay.
+  // ponytail: drop the unhashed case once rows from before hashing are sent.
+  if (
+    !attachments.length ||
+    (!email.providerDraftId && attachments.some((file) => !file.sha256))
+  )
+    attachments = await readFiles(payloadAttachments(email));
   return issueApproval(
     emailAccountId,
     mutationId,
-    sendFingerprint({
-      ...email,
-      attachments: memo?.attachments.length
-        ? memo.attachments
-        : payloadAttachments(email),
-    }),
+    email,
+    attachments,
+    memo?.forwardedAttachments,
   );
 }
 
@@ -340,13 +383,6 @@ export function applySendEdits<
 
 export function hasSendEdits(edits: SendEdits) {
   return Object.keys(edits).length > 0;
-}
-
-export function payloadAttachments(email: SendEmailBody): AttachmentInfo[] {
-  return (email.attachments ?? []).map((attachment) => ({
-    filename: attachment.filename,
-    size: attachment.size,
-  }));
 }
 
 export type DraftSnapshot = {
@@ -413,7 +449,8 @@ export async function approveDraftSend({
     ...shown,
   });
   const after = await read();
-  if (hashOf(after) !== hashOf(before))
+  // Not the files: a rewrite changes the version, and they were hashed once.
+  if (draftText(after) !== draftText(before))
     throw new SendNotApprovedError(
       "Email not sent: the draft changed while it was waiting for approval. Send it again to approve the new version.",
     );
@@ -443,34 +480,154 @@ export async function approveDraftSend({
 }
 
 /**
- * Recipients, subject and attachment names: what an approval is bound to.
+ * Recipients, subject and attached bytes: what an approval is bound to.
  *
  * ponytail: the body is not part of it, because the provider sees it in a
  * different form (open-tracking pixel, draft rewrite). The durable payload
  * hash and the stored schedule row bind the body instead.
  */
-export function sendFingerprint(request: {
-  to: string;
-  cc?: string;
-  bcc?: string;
-  subject?: string;
-  attachments?: AttachmentInfo[];
-}) {
+function sendFingerprint(
+  request: {
+    to: string;
+    cc?: string;
+    bcc?: string;
+    subject?: string;
+    attachments?: AttachmentInfo[];
+  },
+  namesOnly: boolean,
+) {
   const addresses = (value?: string) =>
     extractEmailAddresses(value ?? "")
       .map((address) => address.toLowerCase())
       .sort();
+  const files = request.attachments ?? [];
   return hashOf([
     addresses(request.to),
     addresses(request.cc),
     addresses(request.bcc),
     (request.subject ?? "").trim(),
-    (request.attachments ?? []).map((file) => file.filename).sort(),
+    namesOnly ? files.map((file) => file.filename).sort() : fileKeys(files),
   ]);
 }
 
-async function askReviewer(request: SendApprovalRequest): Promise<SendEdits> {
-  const { operation, to, subject } = request;
+function fileKeys(files: AttachmentInfo[]) {
+  return files
+    .map(({ filename, sha256, unopenable }) =>
+      JSON.stringify([
+        filename,
+        sha256 ?? `${unopenable?.type}:${unopenable?.id}`,
+      ]),
+    )
+    .sort();
+}
+
+// Files are hashed here and handed on, so nothing is read twice.
+async function compareWithApproval(
+  request: SendApprovalRequest,
+  approval: SendApproval,
+) {
+  // The approved mail must be retried after a rate limit, not refused.
+  const throwIfRateLimited = (error: unknown) => {
+    const provider = request.provider === "outlook" ? "microsoft" : "google";
+    if (isEmailProviderRateLimitError({ error, provider })) throw error;
+  };
+  const attachments = approval.namesOnly
+    ? (request.attachments ?? [])
+    : await hashAttachments(request.attachments ?? []).catch((error) => {
+        throwIfRateLimited(error);
+        throw unreadableFiles(error);
+      });
+  let forwarded: AttachmentInfo[] | undefined;
+  if (approval.forwarded !== undefined) {
+    try {
+      forwarded = await hashAttachments(await listForwarded(request));
+    } catch (error) {
+      throwIfRateLimited(error);
+      // The source message does not change, so this must not stop the send.
+      logger.warn("Could not re-check the forwarded files", {
+        operation: request.operation,
+        ...errorCodes(error),
+      });
+    }
+  }
+  return {
+    matches:
+      approval.fingerprint ===
+        sendFingerprint({ ...request, attachments }, approval.namesOnly) &&
+      (!forwarded || approval.forwarded === hashOf(fileKeys(forwarded))),
+    request: {
+      ...request,
+      attachments,
+      ...(forwarded && { forwardedAttachments: forwarded }),
+    },
+  };
+}
+
+async function listForwarded({ forwardedAttachments }: SendApprovalRequest) {
+  return typeof forwardedAttachments === "function"
+    ? forwardedAttachments()
+    : (forwardedAttachments ?? []);
+}
+
+async function readFiles(files: AttachmentInfo[]) {
+  try {
+    return await hashAttachments(files);
+  } catch (error) {
+    throw unreadableFiles(error);
+  }
+}
+
+// The reviewer must see the files; without them there is no card.
+function unreadableFiles(error: unknown) {
+  if (!(error instanceof AttachmentsTooLargeError))
+    logger.warn("Could not read attachments for approval", errorCodes(error));
+  return new SendNotApprovedError(
+    error instanceof AttachmentsTooLargeError
+      ? error.message
+      : "Email not sent: its attachments could not be read for approval. Try again.",
+  );
+}
+
+// Never the message: it can name a file.
+function errorCodes(error: unknown) {
+  const { status, statusCode, code } = (error ?? {}) as Record<string, unknown>;
+  return { status: status ?? statusCode, code };
+}
+
+// What may leave the process: the loader and internal fields are removed.
+function cardFile({
+  load: _load,
+  mailbox: _mailbox,
+  detectedType: _detectedType,
+  ...file
+}: AttachmentInfo) {
+  return file;
+}
+
+// The dashboard shows only hinted fields, so every argument is listed.
+function cardHints(toolArgs: Record<string, unknown>) {
+  return {
+    sections: [
+      {
+        label: "Email",
+        fields: Object.keys(toolArgs).map((key) => ({
+          key,
+          label: key === "attachments_link" ? "View attachments" : key,
+          type: CARD_FIELD_TYPES[key] ?? "text",
+        })),
+      },
+    ],
+  };
+}
+
+async function askReviewer(request: SendApprovalRequest): Promise<Approved> {
+  const { operation, to, subject, emailAccountId } = request;
+  const listed = await listForwarded(request).catch((error) => {
+    throw unreadableFiles(error);
+  });
+  const files = await readFiles([...(request.attachments ?? []), ...listed]);
+  const attachments = files.slice(0, request.attachments?.length ?? 0);
+  const forwardedAttachments = files.slice(attachments.length);
 
   const mailbox = await getMailbox(request.emailAccountId);
   const mailboxEmail = mailbox?.email ?? null;
@@ -506,7 +663,7 @@ async function askReviewer(request: SendApprovalRequest): Promise<SendEdits> {
       "Email not sent: it is too long to show in full on the approval card (over 100,000 characters in the body, signature, quoted messages or notices).",
     );
 
-  const toolArgs = {
+  const beforeLink = {
     from,
     mailbox: sendsAsAlias ? mailboxEmail : undefined,
     to,
@@ -517,25 +674,51 @@ async function askReviewer(request: SendApprovalRequest): Promise<SendEdits> {
     body,
     // Right after the body: Slack shows only the first six long fields.
     ...(card.notices && { notices: card.notices }),
-    ...(request.attachments?.length && { attachments: request.attachments }),
-    ...(request.forwardedAttachments?.length && {
-      forwardedAttachments: request.forwardedAttachments,
+    ...(attachments.length && { attachments: attachments.map(cardFile) }),
+    ...(forwardedAttachments.length && {
+      forwardedAttachments: forwardedAttachments.map(cardFile),
     }),
-    // After the files: Slack shows only the first six long fields, and the
-    // files must never be the ones cut.
+  };
+  // After the files: Slack shows only the first six long fields, and the
+  // files must never be the ones cut.
+  const afterLink = {
     ...(card.signature && { signature: card.signature }),
     ...(card.quotedHistory && { quoted_history: card.quotedHistory }),
     isReply: !!request.isReply,
     ...(request.sendAt && { sendAt: request.sendAt }),
   };
   // Content goes into the key, so two different emails never share a card.
-  const contentHash = hashOf(toolArgs);
+  // The link is derived from it, so it stays out.
+  const contentHash = hashOf({ ...beforeLink, ...afterLink });
+  const viewId =
+    files.length && emailAccountId
+      ? approvalViewId(emailAccountId, request.operationId, contentHash)
+      : undefined;
+  const toolArgs = {
+    ...beforeLink,
+    ...(viewId && {
+      attachments_link: `${env.NEXT_PUBLIC_BASE_URL}/approval-files/${viewId}`,
+    }),
+    ...afterLink,
+  };
   const cardArgs = emailCardArgs(toolArgs);
 
-  const decision = await dharahilClient.runApprovalLoop({
+  const release =
+    viewId && emailAccountId
+      ? holdApprovalFiles(viewId, {
+          emailAccountId,
+          to,
+          cc: request.cc,
+          bcc: request.bcc,
+          subject,
+          files,
+        })
+      : undefined;
+  const loop = dharahilClient.runApprovalLoop({
     toolName: operation,
     toolArgs,
     cardArgs,
+    ...(viewId && { displayHints: cardHints(toolArgs) }),
     context: {
       agentId: `inbox-${provider}-provider`,
       runId:
@@ -560,6 +743,7 @@ async function askReviewer(request: SendApprovalRequest): Promise<SendEdits> {
       }),
     },
   });
+  const decision = await loop.finally(release);
 
   if (!dharahilClient.shouldProceed(decision)) {
     throw new SendNotApprovedError(
@@ -591,7 +775,7 @@ async function askReviewer(request: SendApprovalRequest): Promise<SendEdits> {
     action: decision.action,
     edited: Object.keys(edits),
   });
-  return edits;
+  return { edits, attachments, forwardedAttachments };
 }
 
 function editsFrom(
@@ -718,11 +902,6 @@ function notApprovedMessage(decision: DharaHILDecision) {
   }
 }
 
-/** True when sends are gated; throws when production is misconfigured. */
-export function isSendGateOn() {
-  return gateRequired();
-}
-
 function gateRequired() {
   try {
     return isApprovalGateRequired();
@@ -736,9 +915,21 @@ function gateRequired() {
 function issueApproval(
   emailAccountId: string,
   operationId: string,
-  fingerprint: string,
+  email: Parameters<typeof sendFingerprint>[0],
+  attachments: AttachmentInfo[],
+  forwarded?: AttachmentInfo[],
 ): SendApproval {
-  const approval = Object.freeze({ emailAccountId, operationId, fingerprint });
+  // Approved before this release, without hashes: only names can be compared.
+  const namesOnly = attachments.some(
+    (file) => !file.sha256 && !file.unopenable,
+  );
+  const approval = Object.freeze({
+    emailAccountId,
+    operationId,
+    namesOnly,
+    fingerprint: sendFingerprint({ ...email, attachments }, namesOnly),
+    forwarded: forwarded && hashOf(fileKeys(forwarded)),
+  });
   issuedApprovals.add(approval);
   return approval;
 }
@@ -754,7 +945,12 @@ function isIssuedApproval(
   );
 }
 
-type ApprovalMemo = { edits: SendEdits; attachments: AttachmentInfo[] };
+type Approved = {
+  edits: SendEdits;
+  attachments: AttachmentInfo[];
+  /** Absent in memos from before forwarded files were recorded. */
+  forwardedAttachments?: AttachmentInfo[];
+};
 
 function approvalMemoKey(
   emailAccountId: string,
@@ -764,7 +960,15 @@ function approvalMemoKey(
   return `send-approval:${emailAccountId}:${operationId}:${payloadHash}`;
 }
 
-async function rememberApproval(key: string, memo: ApprovalMemo) {
+async function rememberApproval(
+  key: string,
+  { edits, attachments, forwardedAttachments }: Approved,
+) {
+  const memo = {
+    edits,
+    attachments: attachments.map(cardFile),
+    forwardedAttachments: forwardedAttachments?.map(cardFile),
+  };
   try {
     await redis.set(key, JSON.stringify(memo), {
       ex: Math.ceil(MAIL_MUTATION_RETRY_WINDOW_MS / 1000),
@@ -806,6 +1010,10 @@ function canonicalize(value: unknown): unknown {
         .map(([key, entry]) => [key, canonicalize(entry)]),
     );
   return value;
+}
+
+function draftText({ attachments: _attachments, ...draft }: DraftSnapshot) {
+  return hashOf(draft);
 }
 
 function hashOf(value: unknown) {
@@ -851,7 +1059,8 @@ export function isExternalDomain(email: string): boolean {
 
 /**
  * The files the card must name. A compose send's files live on its mailbox
- * draft, not in the payload; a forward copies its source message's files.
+ * draft, not in the payload; a forward copies its source message's files,
+ * which a forward draft already holds.
  */
 export async function attachmentsForCard(
   email: SendEmailBody,
@@ -860,34 +1069,37 @@ export async function attachmentsForCard(
   attachments: AttachmentInfo[];
   forwardedAttachments?: AttachmentInfo[];
 }> {
+  const forwardedMessageId = email.providerDraftId
+    ? undefined
+    : email.replyToEmail?.forwardedMessageId;
   try {
     const draft = email.providerDraftId
       ? await (await getEmailProvider()).getDraftAttachments(
           email.providerDraftId,
         )
       : null;
-    const forwardedMessageId = email.replyToEmail?.forwardedMessageId;
     const forwarded = forwardedMessageId
-      ? await (await getEmailProvider()).getMessage(forwardedMessageId)
+      ? await (await getEmailProvider()).getMessageAttachments(
+          forwardedMessageId,
+        )
       : null;
+    const mailboxFiles = async (files: DraftAttachment[]) => {
+      if (!files.length) return [];
+      const provider = await getEmailProvider();
+      return mailboxAttachmentInfo(files, (messageId, attachmentId) =>
+        provider.getAttachmentStream(messageId, attachmentId),
+      );
+    };
     return {
       attachments: [
         ...payloadAttachments(email),
-        ...(draft?.attachments ?? []).map(({ filename, size }) => ({
-          filename,
-          size,
-        })),
+        ...(await mailboxFiles(draft?.attachments ?? [])),
       ],
       ...(forwarded && {
-        forwardedAttachments: (forwarded.attachments ?? []).map(
-          ({ filename, size }) => ({ filename, size }),
-        ),
+        forwardedAttachments: await mailboxFiles(forwarded),
       }),
     };
-  } catch {
-    // The reviewer must see the files; without them there is no card.
-    throw new SendNotApprovedError(
-      "Email not sent: its attachments could not be read for approval. Try again.",
-    );
+  } catch (error) {
+    throw unreadableFiles(error);
   }
 }

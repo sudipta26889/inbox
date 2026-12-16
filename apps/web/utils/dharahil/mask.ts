@@ -70,6 +70,8 @@ function cardValue(key: string, value: unknown) {
     case "isReply":
       return value ? "yes — reply in an existing thread" : "no";
     case "sendAt":
+    // An identifier behind sign-in, and useless to the reviewer if hidden.
+    case "attachments_link":
       return text;
     default:
       return "***";

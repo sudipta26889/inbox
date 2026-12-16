@@ -87,6 +87,7 @@ import { listContactPhotos, searchContacts } from "@/utils/gmail/contact";
 import {
   getGmailAttachment,
   getGmailAttachmentStream,
+  listGmailAttachmentParts,
 } from "@/utils/gmail/attachment";
 import {
   getThreadsBatch,
@@ -1140,6 +1141,14 @@ export class GmailProvider implements EmailProvider {
 
   async getDraftAttachments(draftId: string) {
     return getGmailDraftAttachments(this.client, draftId);
+  }
+
+  async getMessageAttachments(messageId: string) {
+    const message = await getMessage(messageId, this.client, "full");
+    // What a forward carries: it leaves out files that have no bytes.
+    return listGmailAttachmentParts(messageId, message.payload)
+      .map(({ attachment }) => attachment)
+      .filter((attachment) => !attachment.unopenable);
   }
 
   async addDraftAttachment(

@@ -227,6 +227,17 @@ const nextConfig: NextConfig = {
         ],
         source: "/sw.js",
       },
+      {
+        // Files under approval, which a sender may have written. After the
+        // general rule because config headers win over route headers.
+        headers: [
+          {
+            key: "Content-Security-Policy",
+            value: "default-src 'none'; frame-ancestors 'none'",
+          },
+        ],
+        source: "/api/approval-files/:path*",
+      },
     ];
   },
   images: {

@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/utils";
 import type { ComposeAttachment } from "./compose-attachments";
+import { formatFileSize } from "@/utils/string";
 
 export function ComposeAttachmentList({
   attachments,
@@ -100,10 +101,4 @@ function AttachmentIcon({ attachment }: { attachment: ComposeAttachment }) {
   if (attachment.disposition === "inline")
     return <ImageIcon aria-hidden className="size-3.5 shrink-0" />;
   return <PaperclipIcon aria-hidden className="size-3.5 shrink-0" />;
-}
-
-function formatFileSize(size: number) {
-  if (size < 1024) return `${size} B`;
-  if (size < 1024 * 1024) return `${Math.ceil(size / 1024)} KB`;
-  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
 }

@@ -6,7 +6,9 @@ import type { gmail_v1 } from "@googleapis/gmail";
 import { withGmailRetry } from "@/utils/gmail/retry";
 import type { ParsedMessage } from "@/utils/types";
 import type { DraftAttachment } from "@/utils/email/types";
+import { createScopedLogger } from "@/utils/logger";
 
+const logger = createScopedLogger("gmail/attachment");
 const embeddedPartPrefix = "gmail-part:";
 const maximumEmbeddedBytes = 25_000_000;
 
@@ -119,6 +121,12 @@ export function listGmailAttachmentParts(
         ...(contentId ? { contentId } : {}),
         messageId,
         providerAttachmentId,
+        // Gmail unpacks some attached emails into parts and keeps no bytes. A
+        // draft send still carries them; we can't read or rebuild them.
+        ...(part.mimeType === "message/rfc822" &&
+          part.parts?.length &&
+          !part.body?.attachmentId &&
+          !data && { unopenable: "item" as const }),
       },
       data,
     };
@@ -154,10 +162,17 @@ export async function getGmailMessageAttachments(
   messageId: string,
   payload: gmail_v1.Schema$MessagePart | null | undefined,
 ) {
-  return readGmailAttachmentParts(
-    gmail,
-    listGmailAttachmentParts(messageId, payload),
+  const parts = listGmailAttachmentParts(messageId, payload).filter(
+    ({ attachment }) => {
+      if (!attachment.unopenable) return true;
+      logger.warn("Leaving out an attached email that has no bytes", {
+        messageId,
+        attachmentId: attachment.id,
+      });
+      return false;
+    },
   );
+  return readGmailAttachmentParts(gmail, parts);
 }
 
 export function toGmailMailAttachment(
@@ -179,7 +194,15 @@ export function toGmailMailAttachment(
       : { contentTransferEncoding: "base64" }),
     contentDisposition: inline ? "inline" : "attachment",
     ...(inline ? { cid: attachment.contentId } : {}),
-    headers: { [ATTACHMENT_ID_HEADER]: attachment.id },
+    headers: {
+      [ATTACHMENT_ID_HEADER]: attachment.id,
+      // Not `cid`, which would move the file into multipart/related where some
+      // clients hide it. The HTML can still point at it.
+      ...(!inline &&
+        attachment.contentId && {
+          "Content-ID": `<${attachment.contentId}>`,
+        }),
+    },
   };
 }
 
@@ -257,18 +280,20 @@ async function readEmbeddedGmailAttachment(
   const parts = response.data.payload ? [response.data.payload] : [];
   while (parts.length) {
     const part = parts.pop()!;
+    // An empty file has no data; a part with children is not a file.
     if (
       part.partId === partId &&
-      part.body?.data != null &&
-      !part.body.attachmentId
+      !part.body?.attachmentId &&
+      (part.body?.data != null || (!part.body?.size && !part.parts?.length))
     ) {
-      const size = Buffer.byteLength(part.body.data, "base64url");
+      const data = part.body?.data ?? "";
+      const size = Buffer.byteLength(data, "base64url");
       if (size > maximumEmbeddedBytes)
         throw Object.assign(
           new Error("Embedded Gmail MIME part is too large"),
           { code: 413 },
         );
-      return { data: part.body.data, size };
+      return { data, size };
     }
     parts.push(...(part.parts ?? []));
   }

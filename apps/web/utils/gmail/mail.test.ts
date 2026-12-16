@@ -192,6 +192,12 @@ it.each([
     expect(raw).not.toContain("Content-ID:");
     expect(raw).not.toContain("cid:");
   }
+  // The forward lists its source message; embedded bytes come with it.
+  expect(get).toHaveBeenCalledWith({
+    userId: "me",
+    id: message.id,
+    format: undefined,
+  });
   if (part.body.attachmentId) {
     expect(attachmentGet).toHaveBeenCalledWith({
       userId: "me",
@@ -199,10 +205,7 @@ it.each([
       messageId: message.id,
     });
   } else {
-    expect(get).toHaveBeenCalledWith(
-      { userId: "me", id: message.id, format: "full" },
-      { signal: undefined },
-    );
+    expect(attachmentGet).not.toHaveBeenCalled();
   }
 });
 
