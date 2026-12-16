@@ -31,6 +31,8 @@ export type DraftAttachment = {
   /** Where the attachment content route reads the bytes from right now. */
   messageId: string;
   providerAttachmentId: string;
+  /** Outlook attached items and cloud links, which have no bytes. */
+  unopenable?: "item" | "reference";
 };
 
 export type DraftAttachmentsResult = {
@@ -320,6 +322,8 @@ export interface EmailProvider {
     messageId: string,
     options?: { includeCalendarContent?: boolean },
   ): Promise<ParsedMessage>;
+  /** The files of any message, listed the way draft files are. */
+  getMessageAttachments(messageId: string): Promise<DraftAttachment[]>;
   getMessageByRfc822MessageId(
     rfc822MessageId: string,
   ): Promise<ParsedMessage | null>;

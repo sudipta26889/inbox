@@ -139,3 +139,9 @@ function isHighSurrogate(code: number) {
 function isLowSurrogate(code: number) {
   return code >= 0xdc_00 && code <= 0xdf_ff;
 }
+
+export function formatFileSize(size: number) {
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 * 1024) return `${Math.ceil(size / 1024)} KB`;
+  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+}

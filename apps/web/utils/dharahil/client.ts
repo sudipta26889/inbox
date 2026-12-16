@@ -34,6 +34,13 @@ export interface DharaHILRequest {
    */
   cardArgs?: Record<string, unknown>;
   context: DharaHILContext;
+  /** How the dashboard lays out the args. It shows only the listed ones. */
+  displayHints?: {
+    sections: {
+      label: string;
+      fields: { key: string; label: string; type: string }[];
+    }[];
+  };
   toolArgs: Record<string, unknown>;
   toolName: string;
 }
@@ -128,6 +135,7 @@ export class DharaHILClient {
         idempotency_key:
           request.context.idempotencyKey || `${request.toolName}_${Date.now()}`,
         metadata: request.context.metadata || {},
+        display_hints: request.displayHints,
         webhook: {
           url: "",
           headers: {},

@@ -9,7 +9,11 @@ import {
   resolveOutlookLocalMailFolderIds,
 } from "@/utils/outlook/local-mail-sync";
 import { matchesSenderFilter } from "@/utils/split-inbox/sender-filter";
-import { DraftNotFoundError, isOutlookItemNotFoundError } from "@/utils/error";
+import {
+  DraftNotFoundError,
+  isOutlookItemNotFoundError,
+  SafeError,
+} from "@/utils/error";
 import type { Message } from "@microsoft/microsoft-graph-types";
 import type { OutlookClient } from "@/utils/outlook/client";
 import type { DraftStatus, ParsedMessage } from "@/utils/types";
@@ -929,6 +933,16 @@ export class OutlookProvider implements EmailProvider {
       logger: this.logger,
     });
     return attachments ? { messageId: draftId, attachments } : null;
+  }
+
+  async getMessageAttachments(messageId: string) {
+    const attachments = await listOutlookDraftAttachments({
+      client: this.client,
+      draftId: messageId,
+      logger: this.logger,
+    });
+    if (!attachments) throw new SafeError("Could not find this message.");
+    return attachments;
   }
 
   async addDraftAttachment(

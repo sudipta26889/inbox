@@ -3,6 +3,7 @@ import prisma from "@/utils/prisma";
 import { accessibleEmailAccountWhere } from "@/utils/email-account-access";
 import { getGmailClientForEmail } from "@/utils/email-account-client";
 import { isGoogleProvider } from "@/utils/email/provider-types";
+import { contentDisposition } from "@/utils/http/content-disposition";
 import { createScopedLogger } from "@/utils/logger";
 import {
   assertAttachmentSize,
@@ -56,7 +57,7 @@ export const GET = withError("mcp-attachment", async (_request, { params }) => {
     return new Response(new Uint8Array(buffer), {
       headers: {
         "Content-Type": safeMimeType(link.mimeType),
-        "Content-Disposition": contentDisposition(link.filename),
+        "Content-Disposition": contentDisposition("attachment", link.filename),
         "Content-Length": String(buffer.length),
         "Cache-Control": "private, no-store",
         "X-Content-Type-Options": "nosniff",
@@ -81,14 +82,4 @@ function safeMimeType(mimeType: string | undefined) {
   return mimeType && /^[\w.+-]+\/[\w.+-]+$/.test(mimeType)
     ? mimeType
     : "application/octet-stream";
-}
-
-function contentDisposition(filename: string | undefined) {
-  const encoded = encodeURIComponent(
-    filename?.toWellFormed() || "attachment",
-  ).replace(
-    /['()*]/g,
-    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
-  );
-  return `attachment; filename*=UTF-8''${encoded}`;
 }

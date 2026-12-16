@@ -208,6 +208,7 @@ describe("requireSendApproval sender", () => {
       "subject",
       "body",
       "attachments",
+      "attachments_link",
       "isReply",
     ]);
   });

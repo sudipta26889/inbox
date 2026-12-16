@@ -571,27 +571,28 @@ async function approveScheduledSend(
       );
     return provider;
   };
-  const { edits, attachments } = await approveSendOperation({
-    operation: input.sendAt
-      ? "schedule_email"
-      : email.replyToEmail
-        ? "reply_email"
-        : "send_email",
-    emailAccountId,
-    operationId: input.clientMutationId,
-    payloadHash: proposedHash,
-    to: email.to,
-    from: email.from,
-    cc: email.cc,
-    bcc: email.bcc,
-    replyTo: email.replyTo,
-    subject: email.subject,
-    bodyHtml: email.messageHtml,
-    loadAttachments: () => attachmentsForCard(email, getProvider),
-    threadId: input.threadId ?? undefined,
-    isReply: !!email.replyToEmail,
-    sendAt: input.sendAt ?? undefined,
-  });
+  const { edits, attachments, forwardedAttachments } =
+    await approveSendOperation({
+      operation: input.sendAt
+        ? "schedule_email"
+        : email.replyToEmail
+          ? "reply_email"
+          : "send_email",
+      emailAccountId,
+      operationId: input.clientMutationId,
+      payloadHash: proposedHash,
+      to: email.to,
+      from: email.from,
+      cc: email.cc,
+      bcc: email.bcc,
+      replyTo: email.replyTo,
+      subject: email.subject,
+      bodyHtml: email.messageHtml,
+      loadAttachments: () => attachmentsForCard(email, getProvider),
+      threadId: input.threadId ?? undefined,
+      isReply: !!email.replyToEmail,
+      sendAt: input.sendAt ?? undefined,
+    });
   if (!hasSendEdits(edits)) return input;
 
   const approved = { ...input, email: applySendEdits(email, edits) };
@@ -600,7 +601,7 @@ async function approveScheduledSend(
     emailAccountId,
     input.clientMutationId,
     hashPayload(approved),
-    { edits: {}, attachments },
+    { edits: {}, attachments, forwardedAttachments },
   );
   return approved;
 }

@@ -164,6 +164,7 @@ export const createMockEmailProvider = (
   checkIfReplySent: vi.fn().mockResolvedValue(false),
   countReceivedMessages: vi.fn().mockResolvedValue(0),
   getAttachment: vi.fn().mockResolvedValue({ data: "", size: 0 }),
+  getMessageAttachments: vi.fn().mockResolvedValue([]),
   getThreadsWithQuery: vi
     .fn()
     .mockResolvedValue({ threads: [], nextPageToken: undefined }),

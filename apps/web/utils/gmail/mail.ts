@@ -31,15 +31,12 @@ import { buildThreadingHeaders } from "@/utils/email/threading";
 import { ensureEmailSendingEnabled } from "@/utils/mail";
 import {
   applySendEdits,
-  type AttachmentInfo,
   requireSendApproval,
   type SendGate,
 } from "@/utils/mail/send-approval";
 import { getMessage } from "@/utils/gmail/message";
-import {
-  getGmailAttachment,
-  getGmailMessageAttachments,
-} from "@/utils/gmail/attachment";
+import { getGmailMessageAttachments } from "@/utils/gmail/attachment";
+import { mailerAttachmentInfo } from "@/utils/mail/attachment-info";
 import { getDraftIdForMessage } from "@/utils/gmail/draft";
 import { SafeError } from "@/utils/error";
 import { GmailLabel } from "@/utils/gmail/label";
@@ -102,7 +99,11 @@ const createRawMailMessage = async ({
         content: messageHtml,
       },
     ],
-    attachments,
+    // Sent under the name the approval card shows.
+    attachments: attachments?.map((file) => ({
+      ...file,
+      filename: file.filename || "attachment",
+    })),
     // https://datatracker.ietf.org/doc/html/rfc2822#appendix-A.2
     ...buildThreadingHeaders({
       headerMessageId: replyToEmail?.headerMessageId || "",
@@ -356,6 +357,8 @@ export async function forwardEmail(
     content: options.content ?? "",
     message,
   });
+  // Loaded before the gate, so the reviewer can open exactly what is sent.
+  const { attachments } = await getForwardedMessage(gmail, message.id);
   const edits = await requireSendApproval({
     operation: "forward_email",
     provider: "gmail",
@@ -366,41 +369,9 @@ export async function forwardEmail(
     bcc: options.bcc,
     subject: forwardEmailSubject(message.headers.subject),
     bodyHtml: forwardHtml,
-    forwardedAttachments: [
-      ...(message.attachments ?? []),
-      ...(message.inline ?? []),
-    ].map(({ filename, size }) => ({ filename, size })),
+    forwardedAttachments: mailerAttachmentInfo(attachments),
     threadId: message.threadId,
   });
-
-  const attachments = await Promise.all(
-    [...(message.attachments ?? []), ...(message.inline ?? [])].map(
-      async (attachment): Promise<Attachment> => {
-        const attachmentData = await getGmailAttachment(
-          gmail,
-          message.id,
-          attachment.attachmentId,
-        );
-        const contentId = attachment.headers["content-id"]
-          ?.trim()
-          .replace(/^<|>$/g, "");
-        const disposition = attachment.headers["content-disposition"]
-          ?.split(";")[0]
-          .trim()
-          .toLowerCase();
-        return {
-          cid: contentId || undefined,
-          contentDisposition:
-            disposition === "inline" || (!disposition && contentId)
-              ? "inline"
-              : "attachment",
-          content: Buffer.from(attachmentData.data || "", "base64url"),
-          contentType: attachment.mimeType,
-          filename: attachment.filename,
-        };
-      },
-    ),
-  );
 
   const raw = await createRawMailMessage({
     to: edits.to ?? options.to,
@@ -685,16 +656,4 @@ function toPlainText(html: string, sendLogger: Logger) {
     sendLogger.error("Error converting email html to text", { error });
     return stripHtmlTagsForPlainText(html).trim();
   }
-}
-
-function mailerAttachmentInfo(
-  attachments: Attachment[] | undefined,
-): AttachmentInfo[] {
-  return (attachments ?? []).map((attachment) => ({
-    filename:
-      typeof attachment.filename === "string" ? attachment.filename : "",
-    size: Buffer.isBuffer(attachment.content)
-      ? attachment.content.length
-      : undefined,
-  }));
 }

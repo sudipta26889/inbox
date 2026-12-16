@@ -11,6 +11,11 @@ import {
 
 import { ensureEmailSendingEnabled } from "@/utils/mail";
 import { approveDraftSend, type SendGate } from "@/utils/mail/send-approval";
+import { mailboxAttachmentInfo } from "@/utils/mail/attachment-info";
+import {
+  getGmailAttachmentStream,
+  listGmailAttachmentParts,
+} from "@/utils/gmail/attachment";
 
 const logger = createScopedLogger("gmail/draft");
 const MAX_DRAFT_LOOKUP_PAGES = 10;
@@ -155,10 +160,13 @@ export async function sendDraft(
         bcc: draft?.headers?.bcc || undefined,
         subject: draft?.subject,
         ...draftBody(draft?.textPlain, draft?.textHtml),
-        attachments: (draft?.attachments ?? []).map(({ filename, size }) => ({
-          filename,
-          size,
-        })),
+        attachments: mailboxAttachmentInfo(
+          listGmailAttachmentParts(draft?.id ?? "", draft?.payload).map(
+            ({ attachment }) => attachment,
+          ),
+          (messageId, attachmentId) =>
+            getGmailAttachmentStream(gmail, messageId, attachmentId),
+        ),
         threadId: draft?.threadId,
         isReply: !!draft?.headers?.["in-reply-to"],
         // Every drafts.update makes a new message id.

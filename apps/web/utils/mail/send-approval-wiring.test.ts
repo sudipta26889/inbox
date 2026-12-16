@@ -69,7 +69,8 @@ vi.mock("@/utils/outlook/retry", () => ({
   withMicrosoftGraphWriteRetry: (fn: () => unknown) => fn(),
 }));
 vi.mock("@/utils/gmail/message", () => ({
-  getMessage: vi.fn(),
+  // A forward re-reads its source message to list its files.
+  getMessage: vi.fn(async () => ({ id: "m-1", threadId: "t-1" })),
   parseMessage: vi.fn(() => ({
     id: "m-1",
     threadId: "t-1",
@@ -479,8 +480,15 @@ describe("every provider send asks first and sends what was approved", () => {
             ],
             bccRecipients: [{ emailAddress: { address: "b1@grihatek.com" } }],
             body: { contentType: "text", content: "Body" },
-            attachments: [{ name: "invoice.pdf", size: 10 }],
           }),
+        },
+        "/me/messages/d-1/attachments": {
+          get: () => ({
+            value: [{ id: "a-1", name: "invoice.pdf", size: 10 }],
+          }),
+        },
+        "/me/messages/d-1/attachments/a-1/$value": {
+          get: () => new Response("pdf bytes"),
         },
       });
       approve();
@@ -496,7 +504,7 @@ describe("every provider send asks first and sends what was approved", () => {
         from: "alias@grihatek.com",
         cc: "c1@grihatek.com, c2@grihatek.com",
         bcc: "b1@grihatek.com",
-        attachments: [{ filename: "invoice.pdf", size: 10 }],
+        attachments: [{ filename: "invoice.pdf", size: 9 }],
       });
       expect(client.sent()).toEqual(["/me/messages/d-1/send"]);
     });
@@ -643,6 +651,8 @@ function fakeOutlook(
           select: () => chain,
           expand: () => chain,
           header: () => chain,
+          options: () => chain,
+          responseType: () => chain,
           get: async () => {
             calls.push({ path, method: "get" });
             return routes[path]?.get?.() ?? {};

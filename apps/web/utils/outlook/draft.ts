@@ -4,6 +4,10 @@ import type { Logger } from "@/utils/logger";
 import type { DraftStatus } from "@/utils/types";
 import { ensureEmailSendingEnabled } from "@/utils/mail";
 import { approveDraftSend, type SendGate } from "@/utils/mail/send-approval";
+import { mailboxAttachmentInfo } from "@/utils/mail/attachment-info";
+import { listOutlookDraftAttachments } from "@/utils/outlook/draft-attachments";
+import { getOutlookAttachmentStream } from "@/utils/outlook/attachment";
+import { SafeError } from "@/utils/error";
 import {
   isNotFoundError,
   isPreconditionFailedError,
@@ -103,11 +107,16 @@ export async function sendDraft({
             .select(
               "conversationId,conversationIndex,toRecipients,ccRecipients,bccRecipients,from,subject,body",
             )
-            .expand("attachments($select=id,name,size)")
             .get() as Promise<Message>,
         logger,
       )) as Message;
       const content = draft.body?.content ?? "";
+      const files = await listOutlookDraftAttachments({
+        client,
+        draftId,
+        logger,
+      });
+      if (!files) throw new SafeError("This draft is no longer available.");
       return {
         to: joinRecipients(draft.toRecipients) || "unknown",
         from: draft.from?.emailAddress?.address || undefined,
@@ -117,14 +126,13 @@ export async function sendDraft({
         ...(draft.body?.contentType === "html"
           ? { bodyHtml: content }
           : { bodyText: content }),
-        attachments: (draft.attachments ?? []).map((attachment) => ({
-          filename: attachment.name ?? "",
-          size: attachment.size ?? undefined,
-        })),
+        attachments: mailboxAttachmentInfo(files, (messageId, attachmentId) =>
+          getOutlookAttachmentStream(client, messageId, attachmentId),
+        ),
         threadId: draft.conversationId ?? undefined,
         isReply: isReplyDraft(draft),
-        version: (draft.attachments ?? [])
-          .map((attachment) => attachment.id ?? "")
+        version: files
+          .map((file) => file.id)
           .sort()
           .join(","),
       };
