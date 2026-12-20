@@ -6,8 +6,28 @@ import {
   adminCleanupListJobs,
 } from "./admin-cleanup-tools";
 import type { McpToolContext } from "./registry";
+import { dharahilClient } from "@/utils/dharahil/client";
+import { isApprovalGateRequired } from "@/utils/dharahil/required";
 
 vi.mock("@/utils/prisma");
+vi.mock("@/utils/dharahil/required", () => ({
+  isApprovalGateRequired: vi.fn(() => false),
+}));
+vi.mock("@/utils/dharahil/client", () => ({
+  dharahilClient: {
+    runApprovalLoop: vi.fn(),
+    wasDenied: vi.fn((d: { action: string }) =>
+      ["DENY", "REJECTED", "EXPIRED", "ERROR"].includes(d.action),
+    ),
+    shouldRevise: vi.fn(
+      (d: { action: string }) => d.action === "REVISE_REQUESTED",
+    ),
+    shouldProceedUnedited: vi.fn(
+      (d: { action: string; edited?: boolean }) =>
+        ["ALLOW", "APPROVED", "AUTO_ALLOWED"].includes(d.action) && !d.edited,
+    ),
+  },
+}));
 vi.mock("next/server", () => ({ after: vi.fn((fn: () => unknown) => fn()) }));
 
 vi.mock("@/utils/email/provider", () => ({
@@ -169,5 +189,121 @@ describe("adminCleanupCreateJob", () => {
     });
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error.code).toBe("VALIDATION_ERROR");
+  });
+});
+
+describe("admin_cleanup_create_job approval gate", () => {
+  const action = prisma.cleanupJob.create;
+  const run = (confirm: boolean) =>
+    adminCleanupCreateJob(ctx, {
+      action: CleanAction.ARCHIVE,
+      daysOld: 7,
+      skips: defaultSkips(),
+      confirm,
+    });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(isApprovalGateRequired).mockReset().mockReturnValue(true);
+    vi.mocked(dharahilClient.runApprovalLoop).mockResolvedValue({
+      action: "APPROVED",
+    });
+    vi.mocked(createEmailProvider).mockResolvedValue(buildProvider(2) as never);
+    prisma.emailAccount.findUnique.mockResolvedValue({
+      account: { provider: "google" },
+    } as never);
+    prisma.cleanupJob.create.mockResolvedValue({ id: "new_job" } as never);
+  });
+
+  it("does not ask for approval on a dry run", async () => {
+    const res = await run(false);
+
+    expect(res.dryRun).toBe(true);
+    expect(res.preview).toBeTruthy();
+    expect(dharahilClient.runApprovalLoop).not.toHaveBeenCalled();
+    expect(action).not.toHaveBeenCalled();
+  });
+
+  it("acts once after one HIGH risk approval", async () => {
+    const res = await run(true);
+
+    expect(res.ok).toBe(true);
+    expect(dharahilClient.runApprovalLoop).toHaveBeenCalledTimes(1);
+    expect(dharahilClient.runApprovalLoop).toHaveBeenCalledWith(
+      expect.objectContaining({
+        toolName: "admin_cleanup_create_job",
+        context: expect.objectContaining({ riskLevel: "HIGH" }),
+      }),
+    );
+    expect(action).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { action: "REJECTED" },
+    { action: "EXPIRED" },
+    { action: "REVISE_REQUESTED" },
+    { action: "ERROR" },
+    { action: "APPROVED", edited: true },
+  ] as const)("does not act on %o", async (decision) => {
+    vi.mocked(dharahilClient.runApprovalLoop).mockResolvedValue(decision);
+
+    const res = await run(true);
+
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.error.code).toBe("CONFLICT");
+    expect(action).not.toHaveBeenCalled();
+  });
+
+  it("does not act when the approval call throws", async () => {
+    vi.mocked(dharahilClient.runApprovalLoop).mockRejectedValue(
+      new Error("timeout"),
+    );
+
+    const res = await run(true);
+
+    expect(res.ok).toBe(false);
+    expect(action).not.toHaveBeenCalled();
+  });
+
+  it("does not act when the gate is misconfigured", async () => {
+    vi.mocked(isApprovalGateRequired).mockImplementation(() => {
+      throw new Error("The approval gateway is not configured");
+    });
+
+    const res = await run(true);
+
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.error.message).toMatch("not configured");
+    expect(action).not.toHaveBeenCalled();
+  });
+
+  it("acts without an approval call when the gate is off", async () => {
+    vi.mocked(isApprovalGateRequired).mockReturnValue(false);
+
+    const res = await run(true);
+
+    expect(res.ok).toBe(true);
+    expect(dharahilClient.runApprovalLoop).not.toHaveBeenCalled();
+    expect(action).toHaveBeenCalledTimes(1);
+  });
+
+  it("masks the card args and leaves instructions off them", async () => {
+    prisma.emailAccount.findUnique.mockResolvedValue({
+      email: "owner@example.com",
+      account: { provider: "google" },
+    } as never);
+
+    await adminCleanupCreateJob(ctx, {
+      action: CleanAction.ARCHIVE,
+      skips: defaultSkips(),
+      instructions: "keep bob@x.com https://x.com/a?t=secret",
+      confirm: true,
+    });
+
+    const [request] = vi.mocked(dharahilClient.runApprovalLoop).mock.calls[0];
+    expect(request.cardArgs).toMatchObject({ mailbox: "ow***@example.com" });
+    expect(JSON.stringify(request.cardArgs)).not.toMatch(
+      /owner@|bob@|\?|secret/,
+    );
   });
 });

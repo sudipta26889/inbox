@@ -1,14 +1,20 @@
+import { approvalSummary } from "@/utils/dharahil/card-summary";
+import { maskAddress } from "@/utils/dharahil/mask";
 import { createScopedLogger } from "@/utils/logger";
 import type { McpResult } from "@/utils/mcp-server/envelope";
 import { mapDomainError } from "@/utils/mcp-server/error-mapper";
 import { ValidationError } from "@/utils/mcp-server/errors";
+import { getHttpUnsubscribeLink } from "@/utils/parse/unsubscribe";
 import {
   listUnsubscribeCandidates,
   listUnsubscribeCandidatesInput,
   requestUnsubscribe,
   requestUnsubscribeInput,
+  type RequestUnsubscribeCtx,
+  type RequestUnsubscribeInput,
 } from "@/utils/unsubscriber/domain";
 import type { McpToolContext } from "./registry";
+import { requireApprovalIfGated } from "./require-approval";
 
 const logger = createScopedLogger("mcp-admin-unsubscribe");
 
@@ -51,10 +57,17 @@ export async function adminUnsubscribeRequest(
         new ValidationError("Invalid input", { issues: parsed.error.issues }),
       );
     }
-    const result = await requestUnsubscribe(
-      { userId: ctx.userId, emailAccountId: ctx.emailAccountId, logger },
-      parsed.data,
-    );
+    const domainCtx = {
+      userId: ctx.userId,
+      emailAccountId: ctx.emailAccountId,
+      logger,
+    };
+    if (parsed.data.confirm) {
+      await requireApprovalIfGated(() =>
+        buildUnsubscribeApproval(domainCtx, parsed.data),
+      );
+    }
+    const result = await requestUnsubscribe(domainCtx, parsed.data);
     logger.info("admin_unsubscribe_request", {
       dryRun: result.dryRun,
       durationMs: Date.now() - start,
@@ -67,4 +80,49 @@ export async function adminUnsubscribeRequest(
   } catch (e) {
     return mapDomainError(e);
   }
+}
+
+// The card names the target host only: unsubscribe URLs carry tokens.
+async function buildUnsubscribeApproval(
+  ctx: RequestUnsubscribeCtx,
+  input: RequestUnsubscribeInput,
+) {
+  const dryRun = await requestUnsubscribe(ctx, { ...input, confirm: false });
+  if (!dryRun.dryRun) throw new Error("Expected an unsubscribe preview");
+  const { targetEmail, targetUrl, method } = dryRun.preview;
+  // The domain call refuses this before acting.
+  if (method === "none") return null;
+
+  const fromHeader =
+    method === "http" &&
+    getHttpUnsubscribeLink({
+      listUnsubscribeHeader: input.listUnsubscribeHeader,
+    }) === targetUrl;
+
+  const toolArgs = {
+    senderEmail: targetEmail,
+    method: method === "http" ? (fromHeader ? "header" : "link") : method,
+    targetHost: getTargetHost(method, targetUrl),
+  };
+
+  return {
+    toolName: "admin_unsubscribe_request",
+    toolArgs,
+    cardArgs: { ...toolArgs, senderEmail: maskAddress(targetEmail) },
+    context: {
+      agentId: "inbox-unsubscribe-provider",
+      runId: ctx.userId,
+      stepId: "unsubscribe",
+      contextSummary: approvalSummary({ what: "an unsubscribe request" }),
+      riskLevel: "HIGH" as const,
+      tags: ["unsubscribe"],
+      idempotencyKey: `unsubscribe_${ctx.emailAccountId}_${Date.now()}`,
+    },
+  };
+}
+
+function getTargetHost(method: "http" | "mailto", targetUrl: string | null) {
+  if (!targetUrl) return null;
+  if (method === "mailto") return targetUrl.split("?")[0]?.split("@")[1];
+  return URL.canParse(targetUrl) ? new URL(targetUrl).host : null;
 }
