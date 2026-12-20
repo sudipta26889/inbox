@@ -120,7 +120,9 @@ export class DharaHILClient {
         // Without a card view every leaf is replaced. The full args
         // (tool_args) stay in DharaHIL's own database and come back as
         // approved_args.
-        tool_args_redacted: request.cardArgs ?? redactArgs(request.toolArgs),
+        tool_args_redacted: request.cardArgs
+          ? hideUnlisted(request.toolArgs, request.cardArgs)
+          : redactArgs(request.toolArgs),
         agent_id: request.context.agentId,
         run_id: request.context.runId,
         step_id: request.context.stepId || "step",
@@ -419,6 +421,22 @@ function redactArgs(value: unknown): unknown {
     );
   }
   return REDACTED;
+}
+
+// The gateway shows its own copy, with only credentials masked, of every
+// top-level arg the card view does not list. So list them all.
+function hideUnlisted(
+  toolArgs: Record<string, unknown>,
+  cardArgs: Record<string, unknown>,
+) {
+  const hidden = Object.fromEntries(
+    Object.keys(toolArgs).map((key) => [key, "***"]),
+  );
+  // JSON drops an undefined value, which would leave its key unlisted
+  const listed = Object.fromEntries(
+    Object.entries(cardArgs).filter(([, value]) => value !== undefined),
+  );
+  return { ...hidden, ...listed };
 }
 
 function withTags(tags: string[] | undefined, added: string[]) {

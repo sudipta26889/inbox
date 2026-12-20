@@ -175,6 +175,26 @@ describe("dharahilClient.beforeExecute — what leaves for the cloud card", () =
     expect(body.tags).toEqual(["email", "redacted", "masked"]);
   });
 
+  it.each([
+    ["the card view does not list", { a: "a***" }],
+    ["the card view lists as undefined", { a: "a***", b: undefined }],
+  ])("hides a tool arg that %s", async (_, cardArgs) => {
+    await dharahilClient.beforeExecute({
+      toolName: "x",
+      toolArgs: { a: "first value", b: "second value" },
+      cardArgs,
+      context: {
+        agentId: "t",
+        runId: "r",
+        contextSummary: "s",
+        riskLevel: "LOW",
+      },
+    });
+
+    const body = JSON.parse(mockFetch.mock.calls[0][1].body);
+    expect(body.tool_args_redacted).toEqual({ a: "a***", b: "***" });
+  });
+
   it("adds the redacted tag once", async () => {
     await dharahilClient.beforeExecute({
       toolName: "x",
