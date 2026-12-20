@@ -1,5 +1,6 @@
 import { env } from "@/env";
 import { approvalSummary } from "@/utils/dharahil/card-summary";
+import { requireApprovalIfGated } from "@/utils/dharahil/require-approval";
 import {
   cutCardText,
   maskAddress,
@@ -36,7 +37,6 @@ import {
   parseMessage,
 } from "@/utils/gmail/message";
 import { getMessage as getOutlookMessage } from "@/utils/outlook/message";
-import { requireApprovalIfGated } from "./require-approval";
 import { extractEmailId } from "./url-parser";
 import { getThread } from "@/utils/gmail/thread";
 import {

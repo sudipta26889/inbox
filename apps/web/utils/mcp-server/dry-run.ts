@@ -1,7 +1,7 @@
 import { approvalSummary } from "@/utils/dharahil/card-summary";
 import type { DharaHILRequest } from "@/utils/dharahil/client";
+import { requireApprovalIfGated } from "@/utils/dharahil/require-approval";
 import type { McpResult } from "./envelope";
-import { requireApprovalIfGated } from "./tools/require-approval";
 import type { McpToolContext } from "./tools/registry";
 
 /**

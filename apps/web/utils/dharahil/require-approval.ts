@@ -4,12 +4,19 @@ import {
   type DharaHILRequest,
 } from "@/utils/dharahil/client";
 import { isApprovalGateRequired } from "@/utils/dharahil/required";
-import { ConflictError } from "@/utils/mcp-server/errors";
+
+export class ApprovalNotGrantedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ApprovalNotGrantedError";
+  }
+}
 
 /**
- * DharaHIL gate for admin tools. Returns only if the gate is off or a human
- * approved the request unedited; every other outcome throws a ConflictError,
- * whose message reaches the MCP caller.
+ * DharaHIL gate for admin tools and rule actions. Returns only if the gate is
+ * off or a human approved the request unedited; every other outcome throws an
+ * ApprovalNotGrantedError, whose message reaches the MCP caller or the rule
+ * history.
  *
  * `buildRequest` runs only when the gate is on. It returns null when there is
  * nothing to approve because the action cannot run.
@@ -21,7 +28,7 @@ export async function requireApprovalIfGated(
   try {
     required = isApprovalGateRequired();
   } catch (error) {
-    throw new ConflictError(
+    throw new ApprovalNotGrantedError(
       error instanceof Error ? error.message : "Approval gate unavailable",
     );
   }
@@ -34,31 +41,33 @@ export async function requireApprovalIfGated(
   try {
     decision = await dharahilClient.runApprovalLoop(request);
   } catch {
-    throw new ConflictError("Not done: the approval request failed.");
+    throw new ApprovalNotGrantedError("Not done: the approval request failed.");
   }
 
   if (decision.action === "EXPIRED") {
-    throw new ConflictError(
+    throw new ApprovalNotGrantedError(
       "Not done: the human approval window expired. Please try again.",
     );
   }
   if (dharahilClient.wasDenied(decision)) {
-    throw new ConflictError(
+    throw new ApprovalNotGrantedError(
       `Not done: denied by human reviewer: ${decision.action}${decision.reason ? ` - ${decision.reason}` : ""}`,
     );
   }
   if (dharahilClient.shouldRevise(decision)) {
-    throw new ConflictError(
+    throw new ApprovalNotGrantedError(
       `Not done: revision requested: ${decision.revise_input || "No specific instructions provided"}`,
     );
   }
   // The action runs with the proposed args, so an edited approval is refused.
   if (decision.edited) {
-    throw new ConflictError(
+    throw new ApprovalNotGrantedError(
       "Not done: edits on the card aren't supported; change the request and retry.",
     );
   }
   if (!dharahilClient.shouldProceedUnedited(decision)) {
-    throw new ConflictError(`Not done: not approved: ${decision.action}`);
+    throw new ApprovalNotGrantedError(
+      `Not done: not approved: ${decision.action}`,
+    );
   }
 }

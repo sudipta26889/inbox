@@ -1,3 +1,4 @@
+import { ApprovalNotGrantedError } from "@/utils/dharahil/require-approval";
 import { createScopedLogger } from "@/utils/logger";
 import type { McpFailure } from "./envelope";
 import {
@@ -32,7 +33,7 @@ export function mapDomainError(e: unknown): McpFailure {
     return { ok: false, error: { code: "NOT_FOUND", message: e.message } };
   }
 
-  if (e instanceof ConflictError) {
+  if (e instanceof ConflictError || e instanceof ApprovalNotGrantedError) {
     return { ok: false, error: { code: "CONFLICT", message: e.message } };
   }
 

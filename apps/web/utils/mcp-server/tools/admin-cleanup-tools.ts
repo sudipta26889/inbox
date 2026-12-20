@@ -7,6 +7,7 @@ import {
   type CreateCleanupJobInput,
 } from "@/utils/clean/domain";
 import { approvalSummary } from "@/utils/dharahil/card-summary";
+import { requireApprovalIfGated } from "@/utils/dharahil/require-approval";
 import { maskAddress } from "@/utils/dharahil/mask";
 import { createScopedLogger } from "@/utils/logger";
 import type { McpResult } from "@/utils/mcp-server/envelope";
@@ -14,7 +15,6 @@ import { mapDomainError } from "@/utils/mcp-server/error-mapper";
 import { ValidationError } from "@/utils/mcp-server/errors";
 import prisma from "@/utils/prisma";
 import type { McpToolContext } from "./registry";
-import { requireApprovalIfGated } from "./require-approval";
 
 const logger = createScopedLogger("mcp-admin-cleanup");
 

@@ -1,4 +1,5 @@
 import { approvalSummary } from "@/utils/dharahil/card-summary";
+import { requireApprovalIfGated } from "@/utils/dharahil/require-approval";
 import { maskAddress } from "@/utils/dharahil/mask";
 import { createScopedLogger } from "@/utils/logger";
 import type { McpResult } from "@/utils/mcp-server/envelope";
@@ -14,7 +15,6 @@ import {
   type RequestUnsubscribeInput,
 } from "@/utils/unsubscriber/domain";
 import type { McpToolContext } from "./registry";
-import { requireApprovalIfGated } from "./require-approval";
 
 const logger = createScopedLogger("mcp-admin-unsubscribe");
 

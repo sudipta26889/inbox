@@ -4,6 +4,7 @@ import { ActionType, MessagingMessageStatus } from "@/generated/prisma/enums";
 import type { Prisma } from "@/generated/prisma/client";
 import type { Logger } from "@/utils/logger";
 import { callWebhook } from "@/utils/outbound-webhook/call-webhook";
+import { isWebhookActionEnabled } from "@/utils/outbound-webhook/action";
 import type {
   ActionExecutionEmailAccount,
   ActionItem,
@@ -33,6 +34,7 @@ import { callMcpTool } from "@/utils/mcp/call-tool";
 import { findIntegration } from "@/utils/mcp/integrations";
 import { getIntegrationToolSpec } from "@/utils/mcp/tool-specs";
 import { resolveActionAttachments } from "@/utils/ai/action-attachments";
+import { requireRuleActionApproval } from "@/utils/ai/rule-action-approval";
 import {
   getMessagingRuleNotificationResult,
   sendMessagingRuleNotification,
@@ -54,6 +56,15 @@ import {
 } from "@/utils/a2a-client";
 
 const MODULE = "ai-actions";
+
+// Sends are not listed: they are already gated at the send boundary.
+const APPROVAL_ACTION_TYPES = new Set<ActionType>([
+  ActionType.DELETE,
+  ActionType.CALL_WEBHOOK,
+  ActionType.HOME_ASSISTANT,
+  ActionType.INTEGRATION,
+  ActionType.CREATE_TASK,
+]);
 
 type ActionFunction<T extends Partial<Omit<ActionItem, "type">>> = (options: {
   client: EmailProvider;
@@ -92,6 +103,29 @@ export const runActionFunction = async (options: {
     args,
     logger: log,
   };
+  if (type === ActionType.DELETE && !isDeleteEmailActionEnabled()) {
+    log.info(
+      "Skipping delete action because delete email actions are disabled",
+    );
+    return;
+  }
+  if (type === ActionType.CALL_WEBHOOK && !isWebhookActionEnabled()) {
+    log.info("Skipping webhook action because webhook actions are disabled");
+    return;
+  }
+  if (
+    type === ActionType.INTEGRATION &&
+    !(await isIntegrationActionEnabledForUserId(emailAccount.userId))
+  ) {
+    log.info(
+      "Skipping integration action because integration actions are disabled",
+    );
+    return { skipped: true, reason: "INTEGRATION_ACTION_DISABLED" };
+  }
+  if (APPROVAL_ACTION_TYPES.has(type)) {
+    await requireRuleActionApproval(options);
+  }
+
   switch (type) {
     case ActionType.ARCHIVE:
       return archive(opts);
@@ -121,12 +155,6 @@ export const runActionFunction = async (options: {
     case ActionType.STAR:
       return star(opts);
     case ActionType.DELETE:
-      if (!isDeleteEmailActionEnabled()) {
-        log.info(
-          "Skipping delete action because delete email actions are disabled",
-        );
-        return;
-      }
       return delete_email(opts);
     case ActionType.DIGEST:
       return digest(opts);
@@ -636,13 +664,6 @@ const integration: ActionFunction<{
   integrationToolName?: string | null;
   integrationArgs?: ActionItem["integrationArgs"];
 }> = async ({ args, emailAccount, logger }) => {
-  if (!(await isIntegrationActionEnabledForUserId(emailAccount.userId))) {
-    logger.info(
-      "Skipping integration action because integration actions are disabled",
-    );
-    return { skipped: true, reason: "INTEGRATION_ACTION_DISABLED" };
-  }
-
   const { integrationName, integrationToolName } = args;
   if (!integrationName || !integrationToolName) {
     return {
