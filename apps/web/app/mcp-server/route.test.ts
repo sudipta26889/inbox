@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import prisma from "@/utils/prisma";
+import { ApprovalNotGrantedError } from "@/utils/dharahil/require-approval";
 import { getTool, hasRequiredScope } from "@/utils/mcp-server/tools/registry";
 import { buildMcpToolContext } from "@/utils/mcp-server/tool-context";
 import { validateAccessToken } from "@/utils/mcp-server/tokens";
@@ -411,6 +412,21 @@ describe("POST /mcp-server", () => {
       expect(payload.error).toBeUndefined();
       expect(payload.result.isError).toBe(true);
       expect(payload.result.content[0].text).toContain("boom");
+    });
+
+    it("gives the caller the reason when an approval is denied", async () => {
+      toolHandler.mockRejectedValue(
+        new ApprovalNotGrantedError(
+          "Not done: denied by human reviewer: REJECTED",
+        ),
+      );
+
+      const payload = await (await POST(call(), context)).json();
+
+      expect(payload.result.isError).toBe(true);
+      expect(payload.result.content[0].text).toContain(
+        "Not done: denied by human reviewer: REJECTED",
+      );
     });
 
     it("reports lost access to the email account as an isError result", async () => {

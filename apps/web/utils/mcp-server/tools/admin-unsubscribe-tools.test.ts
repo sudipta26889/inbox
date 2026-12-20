@@ -6,8 +6,28 @@ import {
   adminUnsubscribeRequest,
 } from "./admin-unsubscribe-tools";
 import type { McpToolContext } from "./registry";
+import { dharahilClient } from "@/utils/dharahil/client";
+import { isApprovalGateRequired } from "@/utils/dharahil/required";
 
 vi.mock("@/utils/prisma");
+vi.mock("@/utils/dharahil/required", () => ({
+  isApprovalGateRequired: vi.fn(() => false),
+}));
+vi.mock("@/utils/dharahil/client", () => ({
+  dharahilClient: {
+    runApprovalLoop: vi.fn(),
+    wasDenied: vi.fn((d: { action: string }) =>
+      ["DENY", "REJECTED", "EXPIRED", "ERROR"].includes(d.action),
+    ),
+    shouldRevise: vi.fn(
+      (d: { action: string }) => d.action === "REVISE_REQUESTED",
+    ),
+    shouldProceedUnedited: vi.fn(
+      (d: { action: string; edited?: boolean }) =>
+        ["ALLOW", "APPROVED", "AUTO_ALLOWED"].includes(d.action) && !d.edited,
+    ),
+  },
+}));
 
 vi.mock("@/utils/senders/unsubscribe", () => ({
   unsubscribeSenderAndMark: vi.fn(async () => ({
@@ -156,5 +176,137 @@ describe("adminUnsubscribeRequest", () => {
     });
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.error.code).toBe("VALIDATION_ERROR");
+  });
+});
+
+describe("admin_unsubscribe_request approval gate", () => {
+  const action = vi.mocked(unsubscribeSenderAndMark);
+  const run = (confirm: boolean) =>
+    adminUnsubscribeRequest(ctx, {
+      newsletterEmail: "n@x.com",
+      unsubscribeLink: "https://example.com/unsub?u=secret",
+      confirm,
+    });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(isApprovalGateRequired).mockReset().mockReturnValue(true);
+    vi.mocked(dharahilClient.runApprovalLoop).mockResolvedValue({
+      action: "APPROVED",
+    });
+    vi.mocked(getHttpUnsubscribeLink).mockReturnValue(
+      "https://example.com/unsub?u=secret",
+    );
+    prisma.newsletter.findUnique.mockResolvedValue(null as never);
+  });
+
+  it("does not ask for approval on a dry run", async () => {
+    const res = await run(false);
+
+    expect(res.dryRun).toBe(true);
+    expect(res.preview).toBeTruthy();
+    expect(dharahilClient.runApprovalLoop).not.toHaveBeenCalled();
+    expect(action).not.toHaveBeenCalled();
+  });
+
+  it("acts once after one HIGH risk approval", async () => {
+    const res = await run(true);
+
+    expect(res.ok).toBe(true);
+    expect(dharahilClient.runApprovalLoop).toHaveBeenCalledTimes(1);
+    expect(dharahilClient.runApprovalLoop).toHaveBeenCalledWith(
+      expect.objectContaining({
+        toolName: "admin_unsubscribe_request",
+        context: expect.objectContaining({ riskLevel: "HIGH" }),
+      }),
+    );
+    expect(action).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { action: "REJECTED" },
+    { action: "EXPIRED" },
+    { action: "REVISE_REQUESTED" },
+    { action: "ERROR" },
+    { action: "APPROVED", edited: true },
+  ] as const)("does not act on %o", async (decision) => {
+    vi.mocked(dharahilClient.runApprovalLoop).mockResolvedValue(decision);
+
+    const res = await run(true);
+
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.error.code).toBe("CONFLICT");
+    expect(action).not.toHaveBeenCalled();
+  });
+
+  it("does not act when the approval call throws", async () => {
+    vi.mocked(dharahilClient.runApprovalLoop).mockRejectedValue(
+      new Error("timeout"),
+    );
+
+    const res = await run(true);
+
+    expect(res.ok).toBe(false);
+    expect(action).not.toHaveBeenCalled();
+  });
+
+  it("does not act when the gate is misconfigured", async () => {
+    vi.mocked(isApprovalGateRequired).mockImplementation(() => {
+      throw new Error("The approval gateway is not configured");
+    });
+
+    const res = await run(true);
+
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.error.message).toMatch("not configured");
+    expect(action).not.toHaveBeenCalled();
+  });
+
+  it("acts without an approval call when the gate is off", async () => {
+    vi.mocked(isApprovalGateRequired).mockReturnValue(false);
+
+    const res = await run(true);
+
+    expect(res.ok).toBe(true);
+    expect(dharahilClient.runApprovalLoop).not.toHaveBeenCalled();
+    expect(action).toHaveBeenCalledTimes(1);
+  });
+
+  it("puts the host, not the URL query string, on the card", async () => {
+    await run(true);
+
+    const [request] = vi.mocked(dharahilClient.runApprovalLoop).mock.calls[0];
+    expect(request.toolArgs).toMatchObject({
+      senderEmail: "n@x.com",
+      targetHost: "example.com",
+    });
+    expect(JSON.stringify(request)).not.toContain("secret");
+  });
+
+  it("masks the card args and keeps the URL query string off them", async () => {
+    vi.mocked(getHttpUnsubscribeLink).mockImplementation((options) =>
+      options.unsubscribeLink ? options.unsubscribeLink : undefined,
+    );
+
+    await run(true);
+
+    const [request] = vi.mocked(dharahilClient.runApprovalLoop).mock.calls[0];
+    expect(request.cardArgs).toEqual({
+      senderEmail: "n***@x.com",
+      method: "link",
+      targetHost: "example.com",
+    });
+    expect(JSON.stringify(request.cardArgs)).not.toMatch(/n@x\.com|\?|secret/);
+  });
+
+  it("does not ask for approval when there is no unsubscribe method", async () => {
+    vi.mocked(getHttpUnsubscribeLink).mockReturnValue(undefined);
+
+    const res = await run(true);
+
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.error.message).toMatch("No unsubscribe URL");
+    expect(dharahilClient.runApprovalLoop).not.toHaveBeenCalled();
+    expect(action).not.toHaveBeenCalled();
   });
 });

@@ -11,7 +11,10 @@ import {
 } from "@/utils/follow-up/admin/reminders.validation";
 import { createScopedLogger } from "@/utils/logger";
 import type { McpResult } from "@/utils/mcp-server/envelope";
-import { withDryRunGate } from "@/utils/mcp-server/dry-run";
+import {
+  deleteApprovalRequest,
+  withDryRunGate,
+} from "@/utils/mcp-server/dry-run";
 import { mapDomainError } from "@/utils/mcp-server/error-mapper";
 import { ValidationError } from "@/utils/mcp-server/errors";
 import {
@@ -154,10 +157,19 @@ export async function adminFollowUpsDelete(
   try {
     const result = await withDryRunGate({
       confirm,
-      preview: () =>
-        previewDeleteFollowUp(authCtx(ctx), id) as unknown as Promise<
-          Record<string, unknown>
-        >,
+      preview: () => previewDeleteFollowUp(authCtx(ctx), id),
+      approval: (preview) =>
+        deleteApprovalRequest({
+          ctx,
+          toolName: "admin_follow_ups_delete",
+          what: "a follow-up deletion",
+          toolArgs: preview,
+          // A follow-up has no name; its type is the closest thing.
+          cardArgs: {
+            followUp: preview.followUp.type,
+            ...preview.willCascade,
+          },
+        }),
       commit: () => deleteFollowUp(authCtx(ctx), id, { expectedUpdatedAt }),
     });
     logger.info("tool:admin_follow_ups_delete ok", {

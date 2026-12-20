@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import prisma from "@/utils/__mocks__/prisma";
 import {
   createDraft,
@@ -13,6 +13,8 @@ import {
   updateDraft,
 } from "./email-tools";
 import { createEmailProvider } from "@/utils/email/provider";
+import { dharahilClient } from "@/utils/dharahil/client";
+import { isApprovalGateRequired } from "@/utils/dharahil/required";
 import { SafeError } from "@/utils/error";
 import { redis } from "@/utils/redis";
 import { isRedisConfigured } from "@/utils/redis/configured";
@@ -36,6 +38,17 @@ vi.mock("@/env", async (importOriginal) => {
   };
 });
 vi.mock("@/utils/prisma");
+vi.mock("@/utils/dharahil/required", () => ({
+  isApprovalGateRequired: vi.fn(() => false),
+}));
+vi.mock("@/utils/dharahil/client", () => ({
+  dharahilClient: {
+    runApprovalLoop: vi.fn(),
+    wasDenied: vi.fn((d: { action: string }) => d.action === "REJECTED"),
+    shouldRevise: vi.fn(() => false),
+    shouldProceedUnedited: vi.fn(() => true),
+  },
+}));
 vi.mock("@/utils/redis", () => ({ redis: { set: vi.fn() } }));
 vi.mock("@/utils/redis/configured", () => ({
   isRedisConfigured: vi.fn(() => true),
@@ -782,6 +795,66 @@ describe("deleteDraft", () => {
 
     expect(providerDeleteDraft).not.toHaveBeenCalled();
     expect(result.success).toBe(false);
+  });
+
+  describe("with the approval gate on", () => {
+    const draft = {
+      id: "msg-1",
+      draftId: "r-123",
+      subject: "s".repeat(80),
+      headers: {
+        to: "Adam <adam@example.com>",
+        cc: "beth@example.com",
+      },
+      textPlain: "private words",
+    };
+
+    beforeEach(() => {
+      vi.mocked(isApprovalGateRequired).mockReturnValue(true);
+      providerGetDraft.mockResolvedValue(draft);
+    });
+    afterEach(() => {
+      vi.mocked(isApprovalGateRequired).mockReturnValue(false);
+    });
+
+    it("deletes an approved draft and keeps addresses and body off the card", async () => {
+      vi.mocked(dharahilClient.runApprovalLoop).mockResolvedValue({
+        action: "APPROVED",
+      });
+
+      const result = await deleteDraft(context, { draftId: "r-123" });
+
+      expect(result.success).toBe(true);
+      expect(providerDeleteDraft).toHaveBeenCalledWith("r-123");
+      const [request] = vi.mocked(dharahilClient.runApprovalLoop).mock.calls[0];
+      expect(request.cardArgs).toMatchObject({
+        to: "ad***@example.com",
+        subject: `${"s".repeat(60)}…`,
+        body: "13 characters",
+      });
+      expect(JSON.stringify(request.cardArgs)).not.toMatch(
+        /adam@|beth@|me@gmail|private words/,
+      );
+    });
+
+    it("keeps the draft when denied", async () => {
+      vi.mocked(dharahilClient.runApprovalLoop).mockResolvedValue({
+        action: "REJECTED",
+      });
+
+      await expect(deleteDraft(context, { draftId: "r-123" })).rejects.toThrow(
+        "denied by human reviewer",
+      );
+      expect(providerDeleteDraft).not.toHaveBeenCalled();
+    });
+
+    it("does not ask for approval when the draft is not found", async () => {
+      providerGetDraft.mockResolvedValue(null);
+
+      await deleteDraft(context, { draftId: "r-123" });
+
+      expect(dharahilClient.runApprovalLoop).not.toHaveBeenCalled();
+    });
   });
 });
 

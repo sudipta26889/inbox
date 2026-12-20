@@ -27,12 +27,18 @@ import {
   resolveA2aEndpoint,
   sendA2aMessage,
 } from "@/utils/a2a-client";
+import { dharahilClient } from "@/utils/dharahil/client";
+import { isApprovalGateRequired } from "@/utils/dharahil/required";
+import { ApprovalNotGrantedError } from "@/utils/dharahil/require-approval";
+import { callWebhook } from "@/utils/outbound-webhook/call-webhook";
+import { executeCreateTaskAction } from "@/utils/ai/actions/create-task";
 
 const { mockEnv, mockIsIntegrationActionEnabledForUserId } = vi.hoisted(() => ({
   mockEnv: {
     deleteEmailActionEnabled: true,
     autoDraftDisabled: false,
     emailSendEnabled: true,
+    webhookActionEnabled: true,
   },
   mockIsIntegrationActionEnabledForUserId: vi.fn().mockResolvedValue(true),
 }));
@@ -45,10 +51,33 @@ vi.mock("@/env", () => ({
     get NEXT_PUBLIC_AUTO_DRAFT_DISABLED() {
       return mockEnv.autoDraftDisabled;
     },
+    get NEXT_PUBLIC_WEBHOOK_ACTION_ENABLED() {
+      return mockEnv.webhookActionEnabled;
+    },
     get NEXT_PUBLIC_EMAIL_SEND_ENABLED() {
       return mockEnv.emailSendEnabled;
     },
   },
+}));
+
+vi.mock("@/utils/dharahil/required", () => ({
+  isApprovalGateRequired: vi.fn(() => false),
+}));
+vi.mock("@/utils/dharahil/client", () => ({
+  dharahilClient: {
+    runApprovalLoop: vi.fn(),
+    wasDenied: vi.fn((d: { action: string }) => d.action === "DENY"),
+    shouldRevise: vi.fn(() => false),
+    shouldProceedUnedited: vi.fn(
+      (d: { action: string }) => d.action === "APPROVED",
+    ),
+  },
+}));
+vi.mock("@/utils/outbound-webhook/call-webhook", () => ({
+  callWebhook: vi.fn(),
+}));
+vi.mock("@/utils/ai/actions/create-task", () => ({
+  executeCreateTaskAction: vi.fn(),
 }));
 
 vi.mock("@/utils/mcp/call-tool", () => ({
@@ -105,6 +134,8 @@ vi.mock("@/utils/prisma", () => ({
     executedAction: {
       update: vi.fn().mockResolvedValue({}),
     },
+    rule: { findUnique: vi.fn() },
+    user: { findUnique: vi.fn() },
     mcpConnection: {
       findFirst: vi.fn().mockResolvedValue({ id: "connection-1" }),
     },
@@ -1370,5 +1401,255 @@ describe("runActionFunction", () => {
         errorMessage: expect.stringContaining("server unavailable"),
       });
     });
+  });
+});
+
+describe("runActionFunction approval gate", () => {
+  const logger = createTestLogger();
+  const emailAccount = {
+    email: "user@example.com",
+    id: "account-1",
+    userId: "user-1",
+  };
+  const email = {
+    id: "message-1",
+    threadId: "thread-1",
+    headers: {
+      from: "Jane Doe <jane.doe@example.com>",
+      to: "user@example.com",
+      subject: "Invoice",
+      date: "2026-01-01T12:00:00.000Z",
+    },
+    textPlain: "Private body text",
+    snippet: "",
+  } as ParsedMessage;
+  const executedRule = {
+    id: "executed-rule-1",
+    ruleId: "rule-1",
+    emailAccountId: "account-1",
+  } as any;
+
+  const gatedCases = [
+    {
+      action: {
+        id: "action-1",
+        type: ActionType.MOVE_FOLDER,
+        folderId: "folder-1",
+      },
+      effect: (client: ReturnType<typeof createMockEmailProvider>) =>
+        client.moveThreadToFolder,
+    },
+    {
+      action: { id: "action-1", type: ActionType.MARK_SPAM },
+      effect: (client: ReturnType<typeof createMockEmailProvider>) =>
+        client.markSpam,
+    },
+    {
+      action: { id: "action-1", type: ActionType.DELETE },
+      effect: (client: ReturnType<typeof createMockEmailProvider>) =>
+        client.trashThread,
+    },
+    {
+      action: {
+        id: "action-1",
+        type: ActionType.CALL_WEBHOOK,
+        url: "https://hooks.example.com/notify",
+      },
+      effect: () => callWebhook,
+    },
+    {
+      action: {
+        id: "action-1",
+        type: ActionType.HOME_ASSISTANT,
+        haIntegrationType: "webhook",
+      },
+      effect: () => executeHomeAssistantAction,
+    },
+    {
+      action: {
+        id: "action-1",
+        type: ActionType.INTEGRATION,
+        integrationName: "todoist",
+        integrationToolName: "add-tasks",
+        integrationArgs: { content: "Pay invoice" },
+      },
+      effect: () => callMcpTool,
+    },
+    {
+      action: { id: "action-1", type: ActionType.CREATE_TASK },
+      effect: () => executeCreateTaskAction,
+    },
+  ];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockEnv.deleteEmailActionEnabled = true;
+    mockEnv.webhookActionEnabled = true;
+    mockIsIntegrationActionEnabledForUserId.mockResolvedValue(true);
+    vi.mocked(isApprovalGateRequired).mockReturnValue(true);
+    vi.mocked(dharahilClient.runApprovalLoop).mockResolvedValue({
+      action: "APPROVED",
+    });
+    vi.mocked(prisma.rule.findUnique).mockResolvedValue({
+      name: "Invoices",
+    } as any);
+    vi.mocked(prisma.mcpConnection.findFirst).mockResolvedValue({
+      id: "connection-1",
+    } as any);
+  });
+
+  const run = (
+    action: Parameters<typeof runActionFunction>[0]["action"],
+    client = createMockEmailProvider(),
+  ) =>
+    runActionFunction({
+      client,
+      email,
+      action,
+      emailAccount,
+      executedRule,
+      logger,
+    });
+
+  describe.each(gatedCases)("$action.type", ({ action, effect }) => {
+    it("runs after approval", async () => {
+      const client = createMockEmailProvider();
+
+      await run(action, client);
+
+      expect(dharahilClient.runApprovalLoop).toHaveBeenCalledWith(
+        expect.objectContaining({
+          toolName: `rule_action_${action.type.toLowerCase()}`,
+        }),
+      );
+      expect(effect(client)).toHaveBeenCalledOnce();
+    });
+
+    it("does not run when denied", async () => {
+      vi.mocked(dharahilClient.runApprovalLoop).mockResolvedValue({
+        action: "DENY",
+      });
+      const client = createMockEmailProvider();
+
+      await expect(run(action, client)).rejects.toThrow(
+        ApprovalNotGrantedError,
+      );
+      expect(effect(client)).not.toHaveBeenCalled();
+    });
+
+    it("runs without asking when the gate is off", async () => {
+      vi.mocked(isApprovalGateRequired).mockReturnValue(false);
+      const client = createMockEmailProvider();
+
+      await run(action, client);
+
+      expect(dharahilClient.runApprovalLoop).not.toHaveBeenCalled();
+      expect(effect(client)).toHaveBeenCalledOnce();
+    });
+  });
+
+  it("does not ask for archive or label", async () => {
+    await run({ id: "action-1", type: ActionType.ARCHIVE });
+    await run({ id: "action-2", type: ActionType.LABEL });
+
+    expect(dharahilClient.runApprovalLoop).not.toHaveBeenCalled();
+  });
+
+  it("does not ask for a delete that is disabled", async () => {
+    mockEnv.deleteEmailActionEnabled = false;
+
+    await run({ id: "action-1", type: ActionType.DELETE });
+
+    expect(dharahilClient.runApprovalLoop).not.toHaveBeenCalled();
+  });
+
+  it("does not ask for a webhook that is disabled", async () => {
+    mockEnv.webhookActionEnabled = false;
+
+    await run({
+      id: "action-1",
+      type: ActionType.CALL_WEBHOOK,
+      url: "https://hooks.example.com/notify",
+    });
+
+    expect(dharahilClient.runApprovalLoop).not.toHaveBeenCalled();
+    expect(callWebhook).not.toHaveBeenCalled();
+  });
+
+  it("does not ask for an integration that is disabled", async () => {
+    mockIsIntegrationActionEnabledForUserId.mockResolvedValue(false);
+
+    await run({ id: "action-1", type: ActionType.INTEGRATION });
+
+    expect(dharahilClient.runApprovalLoop).not.toHaveBeenCalled();
+    expect(callMcpTool).not.toHaveBeenCalled();
+  });
+
+  it("shows the folder name on the card, never the folder id", async () => {
+    await run({
+      id: "action-1",
+      type: ActionType.MOVE_FOLDER,
+      folderName: "Receipts",
+      folderId: "folder-1",
+    });
+    await run({
+      id: "action-2",
+      type: ActionType.MOVE_FOLDER,
+      folderId: "folder-1",
+    });
+
+    const [named, idOnly] = vi
+      .mocked(dharahilClient.runApprovalLoop)
+      .mock.calls.map(([request]) => request);
+    expect(named.cardArgs?.folder).toBe("Receipts");
+    expect(named.toolArgs.folder).toBe("Receipts");
+    expect(idOnly.cardArgs).not.toHaveProperty("folder");
+    expect(JSON.stringify([named, idOnly])).not.toContain("folder-1");
+  });
+
+  it("asks on the same card when the same action is rerun", async () => {
+    const action = { id: "action-1", type: ActionType.CREATE_TASK };
+
+    await run(action);
+    await run(action);
+
+    const keys = vi
+      .mocked(dharahilClient.runApprovalLoop)
+      .mock.calls.map(([request]) => request.context.idempotencyKey);
+    expect(keys[0]).toMatch(/^rule_action-1_message-1_[0-9a-f]{16}$/);
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  it("asks on a new card when the target host changes", async () => {
+    const action = { id: "action-1", type: ActionType.CALL_WEBHOOK };
+
+    await run({ ...action, url: "https://one.example.com/hook" });
+    await run({ ...action, url: "https://two.example.com/hook" });
+
+    const [first, second] = vi
+      .mocked(dharahilClient.runApprovalLoop)
+      .mock.calls.map(([request]) => request.context.idempotencyKey);
+    expect(second).not.toBe(first);
+  });
+
+  it("keeps secrets, paths, addresses and body text off the webhook card", async () => {
+    await run({
+      id: "action-1",
+      type: ActionType.CALL_WEBHOOK,
+      url: "https://name:pass@hooks.example.com/private/path?token=secret",
+    });
+
+    const [request] = vi.mocked(dharahilClient.runApprovalLoop).mock.calls[0];
+    expect(request.cardArgs).toEqual({
+      rule: "Invoices",
+      action: ActionType.CALL_WEBHOOK,
+      sender: "ja***@example.com",
+      subject: "Invoice",
+      targetHost: "hooks.example.com",
+    });
+    expect(request.toolArgs.targetHost).toBe("hooks.example.com");
+    expect(JSON.stringify(request)).not.toMatch(
+      /private\/path|secret|pass|Private body/,
+    );
   });
 });

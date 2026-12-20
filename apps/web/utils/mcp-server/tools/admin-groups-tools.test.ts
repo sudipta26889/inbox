@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import prisma from "@/utils/__mocks__/prisma";
+import { isApprovalGateRequired } from "@/utils/dharahil/required";
 import { GroupItemType } from "@/generated/prisma/enums";
 import {
   adminGroupsAddItem,
@@ -13,6 +14,15 @@ import {
 import type { McpToolContext } from "./registry";
 
 vi.mock("@/utils/prisma");
+vi.mock("@/utils/dharahil/required", () => ({
+  isApprovalGateRequired: vi.fn(() => false),
+}));
+vi.mock("@/utils/dharahil/client", () => ({
+  dharahilClient: {
+    runApprovalLoop: vi.fn(async () => ({ action: "REJECTED" })),
+    wasDenied: vi.fn(() => true),
+  },
+}));
 vi.mock("@/utils/prisma-helpers", () => ({
   isDuplicateError: vi.fn(),
 }));
@@ -292,5 +302,25 @@ describe("registry integration", () => {
     expect(tool).toBeDefined();
     const result = await tool!.handler(ctx, {});
     expect(result).toEqual({ ok: true, data: { groups: [] } });
+  });
+});
+
+describe("adminGroupsDelete approval gate", () => {
+  it("keeps the item when the approval is denied", async () => {
+    vi.mocked(isApprovalGateRequired).mockReturnValueOnce(true);
+    prisma.group.findUnique.mockResolvedValue({
+      id: "g1",
+      name: "N",
+      emailAccountId: ctx.emailAccountId,
+      _count: { items: 1 },
+    } as never);
+
+    const result = await adminGroupsDelete(ctx, {
+      groupId: "g1",
+      confirm: true,
+    });
+
+    expect(result).toMatchObject({ ok: false, error: { code: "CONFLICT" } });
+    expect(prisma.group.delete).not.toHaveBeenCalled();
   });
 });

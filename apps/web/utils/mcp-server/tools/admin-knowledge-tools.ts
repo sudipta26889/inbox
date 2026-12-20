@@ -15,7 +15,11 @@ import {
   updateKnowledge,
 } from "@/utils/knowledge/knowledge";
 import { mapDomainError } from "@/utils/mcp-server/error-mapper";
-import { withDryRunGate } from "@/utils/mcp-server/dry-run";
+import {
+  deleteApprovalRequest,
+  withDryRunGate,
+} from "@/utils/mcp-server/dry-run";
+import { cutCardText } from "@/utils/dharahil/mask";
 import {
   NotFoundError,
   StaleStateError,
@@ -165,6 +169,14 @@ export async function adminKnowledgeDelete(
           irreversible: true,
         };
       },
+      approval: (preview) =>
+        deleteApprovalRequest({
+          ctx,
+          toolName: "admin_knowledge_delete",
+          what: "a knowledge entry deletion",
+          toolArgs: preview,
+          cardArgs: { knowledge: cutCardText(preview.knowledge.title) },
+        }),
       commit: async () => {
         const existing = await prisma.knowledge.findFirst({
           where: { id, emailAccountId: ctx.emailAccountId },

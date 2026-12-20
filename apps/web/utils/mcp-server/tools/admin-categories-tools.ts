@@ -16,7 +16,11 @@ import {
 } from "@/utils/categories/validation";
 import { mapDomainError } from "@/utils/mcp-server/error-mapper";
 import { ValidationError } from "@/utils/mcp-server/errors";
-import { withDryRunGate } from "@/utils/mcp-server/dry-run";
+import {
+  deleteApprovalRequest,
+  withDryRunGate,
+} from "@/utils/mcp-server/dry-run";
+import { cutCardText } from "@/utils/dharahil/mask";
 import type { McpResult } from "@/utils/mcp-server/envelope";
 import type { McpToolContext } from "./registry";
 
@@ -123,6 +127,17 @@ export async function adminCategoriesDelete(
           irreversible: true,
         };
       },
+      approval: (preview) =>
+        deleteApprovalRequest({
+          ctx,
+          toolName: "admin_categories_delete",
+          what: "a category deletion",
+          toolArgs: preview,
+          cardArgs: {
+            category: cutCardText(preview.category.name),
+            ...preview.willCascade,
+          },
+        }),
       commit: async () => await deleteCategory(domainCtx, { categoryId }),
     });
   } catch (e) {
