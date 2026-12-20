@@ -11,7 +11,7 @@ import {
 } from "./calendar-tools";
 import type { McpToolContext } from "./registry";
 import { env } from "@/env";
-import { dharahilClient } from "@/utils/dharahil/client";
+import { dharahilClient, type DharaHILRequest } from "@/utils/dharahil/client";
 import prisma from "@/utils/prisma";
 
 vi.mock("server-only", () => ({}));
@@ -990,6 +990,7 @@ describe("respond_to_calendar_event approval gate", () => {
           eventId: "evt-1",
           responseStatus: "declined",
           comment: "Can't make it",
+          paramsHash: expect.stringMatching(/^[0-9a-f]{16}$/),
         },
       }),
     );
@@ -1139,3 +1140,112 @@ describe("resolveTimeZone runs before the DharaHIL approval gate", () => {
     expect(dharahilClient.runApprovalLoop).not.toHaveBeenCalled();
   });
 });
+
+describe("calendar gate keys", () => {
+  beforeEach(() => {
+    vi.mocked(prisma.a2aApproval.updateMany).mockResolvedValue({ count: 0 });
+    vi.clearAllMocks();
+    resolve.mockResolvedValue({
+      account: { id: "acct-1", email: "me@x.com", timezone: "Asia/Kolkata" },
+      providers: [provider],
+    });
+    const event = {
+      id: "evt-1",
+      title: "Sync",
+      startTime: new Date(),
+      endTime: new Date(),
+      attendees: [],
+    };
+    provider.createEvent = vi.fn().mockResolvedValue(event);
+    provider.updateEvent = vi.fn().mockResolvedValue(event);
+    provider.changeAttendees = vi.fn().mockResolvedValue(event);
+    provider.deleteEvent = vi.fn();
+    provider.respondToEvent = vi.fn();
+    vi.mocked(dharahilClient.wasDenied).mockReturnValue(false);
+    vi.mocked(dharahilClient.runApprovalLoop).mockResolvedValue({
+      action: "APPROVED",
+    });
+    setDharahilEnabled(true);
+  });
+
+  afterEach(() => setDharahilEnabled(false));
+
+  const create = {
+    title: "Sync",
+    startTime: "2026-09-02T14:00:00",
+    endTime: "2026-09-02T15:00:00",
+  };
+  const update = { eventId: "evt-1", addAttendees: ["a@x.com"] };
+
+  it.each([
+    ["create time zone", createCalendarEvent, create, { timeZone: "UTC" }],
+    [
+      "create recurrence",
+      createCalendarEvent,
+      create,
+      { recurrence: ["RRULE:FREQ=DAILY"] },
+    ],
+    ["create notify", createCalendarEvent, create, { notify: "none" }],
+    [
+      "update attendee address",
+      updateCalendarEvent,
+      update,
+      { addAttendees: ["b@x.com"] },
+    ],
+    [
+      "update time zone",
+      updateCalendarEvent,
+      { eventId: "evt-1", startTime: "2026-09-02T14:00:00" },
+      { timeZone: "UTC" },
+    ],
+    [
+      "delete account",
+      deleteCalendarEvent,
+      { eventId: "evt-1" },
+      { from: "other@x.com" },
+    ],
+    [
+      "RSVP calendar",
+      respondToCalendarEvent,
+      { eventId: "evt-1", responseStatus: "accepted" },
+      { calendarId: "work" },
+    ],
+  ])("separates calls that differ in %s", async (_, tool, params, change) => {
+    const call = tool as (c: McpToolContext, p: object) => Promise<unknown>;
+
+    await call(context, params);
+    await call(context, params);
+    await call(context, { ...params, ...change });
+
+    const [first, again, changed] = vi
+      .mocked(dharahilClient.runApprovalLoop)
+      .mock.calls.map(([request]) => gateKey(request));
+    expect(again).toBe(first);
+    expect(changed).not.toBe(first);
+  });
+
+  it("keeps the old run_id and gives the gate its own", async () => {
+    await createCalendarEvent(context, create);
+    await updateCalendarEvent(context, update);
+    await deleteCalendarEvent(context, { eventId: "evt-1" });
+    await respondToCalendarEvent(context, {
+      eventId: "evt-1",
+      responseStatus: "accepted",
+    });
+
+    const contexts = vi
+      .mocked(dharahilClient.runApprovalLoop)
+      .mock.calls.map(([request]) => request.context);
+    expect(contexts.map((c) => c.runId)).toEqual(new Array(4).fill("user-1"));
+    expect(contexts.map((c) => c.gateRunId)).toEqual([
+      "calendar_create_acct-1",
+      "calendar_update_acct-1",
+      "calendar_delete_acct-1",
+      "calendar_respond_acct-1",
+    ]);
+  });
+});
+
+function gateKey({ context, toolName, toolArgs }: DharaHILRequest) {
+  return JSON.stringify([context.gateRunId, toolName, toolArgs]);
+}

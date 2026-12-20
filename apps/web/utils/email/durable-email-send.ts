@@ -105,6 +105,7 @@ export async function executeDurableEmailSend({
           loadAttachments: () => attachmentsForCard(email, getEmailProvider),
           threadId: input.threadId ?? undefined,
           isReply: !!email.replyToEmail,
+          sourceRef: email.replyToEmail,
         });
         approval = approved.approval;
         if (hasSendEdits(approved.edits)) {

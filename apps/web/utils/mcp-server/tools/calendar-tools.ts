@@ -12,6 +12,7 @@ import type {
 import { dharahilClient, type DharaHILDecision } from "@/utils/dharahil/client";
 import { approvalSummary } from "@/utils/dharahil/card-summary";
 import { isApprovalGateRequired } from "@/utils/dharahil/required";
+import { paramsHash } from "@/utils/dharahil/params-hash";
 import {
   canonicalActionKey,
   consumeApprovedDecision,
@@ -374,10 +375,12 @@ export async function createCalendarEvent(
         description: params.description,
         location: params.location,
         sendInvite,
+        paramsHash: paramsHash({ ...params, timeZone, accountId: account.id }),
       },
       context: {
         agentId: "inbox-calendar-provider",
         runId: context.userId,
+        gateRunId: `calendar_create_${account.id}`,
         stepId: "create_event",
         contextSummary: approvalSummary({ what: "a calendar event" }),
         riskLevel: isExternal ? "HIGH" : "MEDIUM",
@@ -572,10 +575,17 @@ export async function updateCalendarEvent(
         // every attendee gets emailed — not "undefined".
         scope: params.scope ?? "all",
         notify: params.notify ?? "all",
+        paramsHash: paramsHash({
+          ...params,
+          eventId,
+          timeZone,
+          accountId: account.id,
+        }),
       },
       context: {
         agentId: "inbox-calendar-provider",
         runId: context.userId,
+        gateRunId: `calendar_update_${account.id}`,
         stepId: "update_event",
         contextSummary: approvalSummary({ what: "a calendar event update" }),
         riskLevel: "MEDIUM",
@@ -693,7 +703,7 @@ export async function deleteCalendarEvent(
     eventId,
   });
 
-  const { providers } = await resolveCalendarAccount({
+  const { account, providers } = await resolveCalendarAccount({
     userId: getCallerUserId(context),
     emailAccountId: context.emailAccountId,
     from: params.from,
@@ -716,10 +726,12 @@ export async function deleteCalendarEvent(
         // every attendee gets a cancellation email — not "undefined".
         scope: params.scope ?? "all",
         notify: params.notify ?? "all",
+        paramsHash: paramsHash({ ...params, eventId, accountId: account.id }),
       },
       context: {
         agentId: "inbox-calendar-provider",
         runId: context.userId,
+        gateRunId: `calendar_delete_${account.id}`,
         stepId: "delete_event",
         contextSummary: approvalSummary({ what: "a calendar event deletion" }),
         riskLevel: "HIGH",
@@ -787,7 +799,7 @@ export async function respondToCalendarEvent(
     responseStatus: params.responseStatus,
   });
 
-  const { providers } = await resolveCalendarAccount({
+  const { account, providers } = await resolveCalendarAccount({
     userId: getCallerUserId(context),
     emailAccountId: context.emailAccountId,
     from: params.from,
@@ -801,10 +813,12 @@ export async function respondToCalendarEvent(
         eventId,
         responseStatus: params.responseStatus,
         comment: params.comment ?? null,
+        paramsHash: paramsHash({ ...params, eventId, accountId: account.id }),
       },
       context: {
         agentId: "inbox-calendar-provider",
         runId: context.userId,
+        gateRunId: `calendar_respond_${account.id}`,
         stepId: "respond_event",
         contextSummary: approvalSummary({ what: "a calendar event RSVP" }),
         riskLevel: "MEDIUM",

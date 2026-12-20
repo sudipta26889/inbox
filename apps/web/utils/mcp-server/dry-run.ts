@@ -62,6 +62,7 @@ export function deleteApprovalRequest({
     context: {
       agentId: "inbox-admin-provider",
       runId: ctx.userId,
+      gateRunId: `${toolName}_${ctx.emailAccountId}`,
       stepId: toolName,
       contextSummary: approvalSummary({ what }),
       riskLevel: "HIGH",

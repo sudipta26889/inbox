@@ -1,6 +1,7 @@
 import { approvalSummary } from "@/utils/dharahil/card-summary";
 import { requireApprovalIfGated } from "@/utils/dharahil/require-approval";
 import { maskAddress } from "@/utils/dharahil/mask";
+import { paramsHash } from "@/utils/dharahil/params-hash";
 import { createScopedLogger } from "@/utils/logger";
 import type { McpResult } from "@/utils/mcp-server/envelope";
 import { mapDomainError } from "@/utils/mcp-server/error-mapper";
@@ -103,15 +104,22 @@ async function buildUnsubscribeApproval(
     senderEmail: targetEmail,
     method: method === "http" ? (fromHeader ? "header" : "link") : method,
     targetHost: getTargetHost(method, targetUrl),
+    // The card names the host only; the full URL is what gets called
+    paramsHash: paramsHash({ ...input, targetUrl }),
   };
 
   return {
     toolName: "admin_unsubscribe_request",
     toolArgs,
-    cardArgs: { ...toolArgs, senderEmail: maskAddress(targetEmail) },
+    cardArgs: {
+      senderEmail: maskAddress(targetEmail),
+      method: toolArgs.method,
+      targetHost: toolArgs.targetHost,
+    },
     context: {
       agentId: "inbox-unsubscribe-provider",
       runId: ctx.userId,
+      gateRunId: `admin_unsubscribe_request_${ctx.emailAccountId}`,
       stepId: "unsubscribe",
       contextSummary: approvalSummary({ what: "an unsubscribe request" }),
       riskLevel: "HIGH" as const,

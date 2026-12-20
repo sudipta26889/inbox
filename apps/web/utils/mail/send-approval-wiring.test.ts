@@ -47,7 +47,8 @@ vi.mock("@/env", async (importOriginal) => {
 vi.mock("@/utils/redis", () => ({
   redis: { get: async () => null, set: async () => "OK" },
 }));
-vi.mock("@/utils/dharahil/client", () => ({
+vi.mock("@/utils/dharahil/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/utils/dharahil/client")>()),
   dharahilClient: {
     runApprovalLoop: (call: { toolArgs: Record<string, unknown> }) =>
       decide(call),

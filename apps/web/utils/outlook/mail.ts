@@ -75,6 +75,7 @@ export async function sendEmailWithHtml(
       : undefined,
     threadId: proposed.replyToEmail?.threadId,
     isReply: !!proposed.replyToEmail?.messageId,
+    sourceRef: proposed.replyToEmail,
   });
   // The reviewer may have corrected recipients, subject or body on the card.
   const body = applySendEdits(proposed, edits);
@@ -149,6 +150,7 @@ export async function replyToEmail(
     attachments: mailerAttachmentInfo(options?.attachments),
     threadId: message.threadId,
     isReply: true,
+    sourceRef: { messageId: message.id },
   });
   // An edited body keeps the reply header and quote below it.
   const html = edits.bodyHtml ?? proposedHtml;
@@ -284,6 +286,7 @@ export async function forwardEmail(
     forwardedAttachments: () =>
       sourceMessageAttachments(client, options.messageId, logger),
     threadId: message.threadId,
+    sourceRef: { messageId: options.messageId },
   });
   const toRecipients = buildGraphRecipients(edits.to ?? options.to);
   if (!toRecipients?.length) throw new Error("Recipient address is required");

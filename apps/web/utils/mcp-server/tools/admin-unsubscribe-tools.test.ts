@@ -272,6 +272,28 @@ describe("admin_unsubscribe_request approval gate", () => {
     expect(action).toHaveBeenCalledTimes(1);
   });
 
+  it("separates two URLs on one host, and keeps the old run_id", async () => {
+    const useLink = (url: string) =>
+      vi.mocked(getHttpUnsubscribeLink).mockReturnValue(url);
+
+    useLink("https://example.com/u?secret=1");
+    await run(true);
+    await run(true);
+    useLink("https://example.com/u?secret=2");
+    await run(true);
+
+    const [first, again, changed] = vi
+      .mocked(dharahilClient.runApprovalLoop)
+      .mock.calls.map(([request]) => request);
+    expect(again.toolArgs).toEqual(first.toolArgs);
+    expect(changed.toolArgs.targetHost).toBe(first.toolArgs.targetHost);
+    expect(changed.toolArgs.paramsHash).not.toBe(first.toolArgs.paramsHash);
+    expect(first.context).toMatchObject({
+      runId: "user_1",
+      gateRunId: "admin_unsubscribe_request_ea_1",
+    });
+  });
+
   it("puts the host, not the URL query string, on the card", async () => {
     await run(true);
 

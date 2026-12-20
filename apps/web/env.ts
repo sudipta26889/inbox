@@ -304,6 +304,8 @@ const parsedEnv = createEnv({
     DHARAHIL_ENVIRONMENT: z
       .enum(["production", "development", "staging"])
       .optional(),
+    // "on" asks through POST /v1/gate, if the gateway supports card args.
+    DHARAHIL_GATE_TRANSPORT: z.enum(["on", "off"]).optional(),
     DIGEST_MAX_SUMMARIES_PER_24H: z.coerce
       .number()
       .int()

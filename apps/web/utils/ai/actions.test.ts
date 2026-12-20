@@ -63,7 +63,8 @@ vi.mock("@/env", () => ({
 vi.mock("@/utils/dharahil/required", () => ({
   isApprovalGateRequired: vi.fn(() => false),
 }));
-vi.mock("@/utils/dharahil/client", () => ({
+vi.mock("@/utils/dharahil/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/utils/dharahil/client")>()),
   dharahilClient: {
     runApprovalLoop: vi.fn(),
     wasDenied: vi.fn((d: { action: string }) => d.action === "DENY"),
@@ -1618,6 +1619,40 @@ describe("runActionFunction approval gate", () => {
       .mock.calls.map(([request]) => request.context.idempotencyKey);
     expect(keys[0]).toMatch(/^rule_action-1_message-1_[0-9a-f]{16}$/);
     expect(keys[1]).toBe(keys[0]);
+  });
+
+  it("keys the run on the action and email, never on a timestamp", async () => {
+    await run({ id: "action-1", type: ActionType.CREATE_TASK });
+
+    const [request] = vi.mocked(dharahilClient.runApprovalLoop).mock.calls[0];
+    expect(request.context.runId).toBe(emailAccount.id);
+    expect(request.context.gateRunId).toBe("rule_action-1_message-1");
+    expect(request.toolArgs.actionHash).toMatch(/^[0-9a-f]{16}$/);
+  });
+
+  it("changes the action hash when content off the card changes", async () => {
+    const action = { id: "action-1", type: ActionType.CALL_WEBHOOK };
+
+    await run({ ...action, url: "https://one.example.com/a" });
+    await run({ ...action, url: "https://one.example.com/b" });
+
+    const [first, second] = vi
+      .mocked(dharahilClient.runApprovalLoop)
+      .mock.calls.map(([request]) => request.toolArgs);
+    expect(second.targetHost).toBe(first.targetHost);
+    expect(second.actionHash).not.toBe(first.actionHash);
+  });
+
+  it("changes the action hash when the Home Assistant entity changes", async () => {
+    const action = { id: "action-1", type: ActionType.HOME_ASSISTANT };
+
+    await run({ ...action, haEntityId: "light.hall" });
+    await run({ ...action, haEntityId: "lock.front_door" });
+
+    const [first, second] = vi
+      .mocked(dharahilClient.runApprovalLoop)
+      .mock.calls.map(([request]) => request.toolArgs.actionHash);
+    expect(second).not.toBe(first);
   });
 
   it("asks on a new card when the target host changes", async () => {

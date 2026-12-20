@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { type DharaHILDecision, dharahilClient } from "@/utils/dharahil/client";
+import { canonicalJson, paramsHash } from "@/utils/dharahil/params-hash";
 import { createScopedLogger } from "@/utils/logger";
 import { actionSummary, displayNameOf } from "@/utils/dharahil/card-summary";
 import { emailCardArgs } from "@/utils/dharahil/mask";
@@ -83,6 +84,11 @@ export type SendApprovalRequest = {
   forwardedAttachments?: AttachmentInfo[] | (() => Promise<AttachmentInfo[]>);
   threadId?: string;
   isReply?: boolean;
+  /**
+   * Provider ids and threading headers the send uses but the card does not
+   * show. Only hashed.
+   */
+  sourceRef?: unknown;
   /** When a scheduled email goes out, so the reviewer approves the time too. */
   sendAt?: string;
   /**
@@ -150,6 +156,8 @@ export class SendNotApprovedError extends SafeError {
 
 const issuedApprovals = new WeakSet<SendApproval>();
 
+// Longest wait for a card; replaced by the card's own expiry once known.
+const OPEN_CARD_MAX_SECONDS = 75 * 60;
 // The gateway has no size limit on tool args; this bounds each card field.
 // Above it the send is refused, since the card can't show it in full.
 const CARD_BODY_MAX_CHARS = 100_000;
@@ -415,11 +423,14 @@ export type DraftSnapshot = {
  */
 export async function approveDraftSend({
   provider,
+  draftId,
   gate,
   read,
   update,
 }: {
   provider: "gmail" | "outlook";
+  /** Two drafts with the same content must not share a card. */
+  draftId: string;
   gate: SendGate;
   read: () => Promise<DraftSnapshot>;
   /**
@@ -447,6 +458,7 @@ export async function approveDraftSend({
     provider,
     ...gate,
     ...shown,
+    sourceRef: { draftId },
   });
   const after = await read();
   // Not the files: a rewrite changes the version, and they were hashed once.
@@ -687,9 +699,26 @@ async function askReviewer(request: SendApprovalRequest): Promise<Approved> {
     isReply: !!request.isReply,
     ...(request.sendAt && { sendAt: request.sendAt }),
   };
+  // What goes out but is not on the card as it is. The files are in the args
+  // with their own hashes.
+  const executedHash = paramsHash({
+    emailAccountId,
+    from: request.from,
+    to,
+    cc: request.cc,
+    bcc: request.bcc,
+    replyTo: request.replyTo,
+    subject,
+    bodyText: request.bodyText,
+    bodyHtml: request.bodyHtml,
+    threadId: request.threadId,
+    sourceRef: request.sourceRef,
+    isReply: request.isReply,
+    sendAt: request.sendAt,
+  });
   // Content goes into the key, so two different emails never share a card.
   // The link is derived from it, so it stays out.
-  const contentHash = hashOf({ ...beforeLink, ...afterLink });
+  const contentHash = hashOf({ ...beforeLink, ...afterLink, executedHash });
   const viewId =
     files.length && emailAccountId
       ? approvalViewId(emailAccountId, request.operationId, contentHash)
@@ -700,9 +729,11 @@ async function askReviewer(request: SendApprovalRequest): Promise<Approved> {
       attachments_link: `${env.NEXT_PUBLIC_BASE_URL}/approval-files/${viewId}`,
     }),
     ...afterLink,
+    paramsHash: executedHash,
   };
   const cardArgs = emailCardArgs(toolArgs);
 
+  const openCard = await holdOpenCard(request, contentHash);
   const release =
     viewId && emailAccountId
       ? holdApprovalFiles(viewId, {
@@ -719,10 +750,16 @@ async function askReviewer(request: SendApprovalRequest): Promise<Approved> {
     toolArgs,
     cardArgs,
     ...(viewId && { displayHints: cardHints(toolArgs) }),
+    ...(openCard && { onDeadline: openCard.expireAt }),
     context: {
       agentId: `inbox-${provider}-provider`,
       runId:
         request.operationId || request.threadId || `${operation}_${Date.now()}`,
+      // Never a timestamp: a retry must reuse its card.
+      gateRunId:
+        request.operationId ||
+        request.threadId ||
+        `send_${createHash("sha256").update(canonicalJson(toolArgs)).digest("hex").slice(0, 16)}`,
       stepId: operation,
       contextSummary: actionSummary({
         action: sendAction(operation, !!request.isReply),
@@ -743,7 +780,10 @@ async function askReviewer(request: SendApprovalRequest): Promise<Approved> {
       }),
     },
   });
-  const decision = await loop.finally(release);
+  const decision = await loop.finally(async () => {
+    release?.();
+    await openCard?.release();
+  });
 
   if (!dharahilClient.shouldProceed(decision)) {
     throw new SendNotApprovedError(
@@ -776,6 +816,49 @@ async function askReviewer(request: SendApprovalRequest): Promise<Approved> {
     edited: Object.keys(edits),
   });
   return { edits, attachments, forwardedAttachments };
+}
+
+/**
+ * One open card for each operation. The gate would open a second card for
+ * changed content, so a different email for the same operation is refused
+ * while the first one waits.
+ */
+async function holdOpenCard(
+  { emailAccountId, operationId }: SendApprovalRequest,
+  contentHash: string,
+) {
+  if (env.DHARAHIL_GATE_TRANSPORT !== "on") return;
+  if (!emailAccountId || !operationId) return;
+
+  const key = `approval-open:${emailAccountId}:${operationId}`;
+  const unavailable = () =>
+    new SendNotApprovedError(notApprovedMessage({ action: "ERROR" }));
+  let held: string | null;
+  try {
+    held = await redis.set(key, contentHash, {
+      ex: OPEN_CARD_MAX_SECONDS,
+      nx: true,
+      get: true,
+    });
+  } catch (error) {
+    logger.warn("Could not mark the approval card as open", { error });
+    throw unavailable();
+  }
+  if (held !== null && held !== contentHash) throw unavailable();
+
+  return {
+    async expireAt(deadline: number) {
+      const seconds = Math.max(1, Math.ceil((deadline - Date.now()) / 1000));
+      await redis.expire(key, seconds).catch((error) => {
+        logger.warn("Could not set the open approval card expiry", { error });
+      });
+    },
+    async release() {
+      await redis.del(key).catch((error) => {
+        logger.warn("Could not clear the open approval card", { error });
+      });
+    },
+  };
 }
 
 function editsFrom(
@@ -993,23 +1076,6 @@ function comparableBody(value: unknown) {
   return typeof value === "string"
     ? value.replace(/[ \t]+$/gm, "").trim()
     : canonicalJson(value);
-}
-
-function canonicalJson(value: unknown): string {
-  return JSON.stringify(canonicalize(value));
-}
-
-function canonicalize(value: unknown): unknown {
-  if (value === undefined || value === null) return null;
-  if (Array.isArray(value)) return value.map(canonicalize);
-  if (typeof value === "object")
-    return Object.fromEntries(
-      Object.entries(value as Record<string, unknown>)
-        .filter(([, entry]) => entry !== undefined && entry !== null)
-        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-        .map(([key, entry]) => [key, canonicalize(entry)]),
-    );
-  return value;
 }
 
 function draftText({ attachments: _attachments, ...draft }: DraftSnapshot) {

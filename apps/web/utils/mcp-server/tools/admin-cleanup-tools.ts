@@ -125,6 +125,7 @@ async function buildCleanupApproval(
     context: {
       agentId: "inbox-cleanup-provider",
       runId: ctx.userId,
+      gateRunId: `admin_cleanup_create_job_${ctx.emailAccountId}`,
       stepId: "create_cleanup_job",
       contextSummary: approvalSummary({ what: "an inbox cleanup job" }),
       riskLevel: "HIGH" as const,

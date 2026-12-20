@@ -47,7 +47,10 @@ Inbox key is app-bound (verify once: a tenant-wide key answers 400, which fails 
 
 ## run_id rules (the gate key is `[run_id, tool_name, tool_args]`)
 A retry of the same logical action must reuse its card; two different actions must never share one; changed content
-must never reuse an old approval. Never use `Date.now()` in a `run_id`.
+must never reuse an old approval. Never use `Date.now()` in a gate `run_id`.
+
+The values below are `context.gateRunId`; the gate sends `gateRunId ?? runId`. `context.runId` keeps its earlier value
+on every caller, because "run" standing approvals on the old transport depend on it.
 - Sends: `operationId`; else `threadId`; else `send_<sha256 of canonicalJson(toolArgs), 16 hex>`.
 - Calendar: `calendar_<op>_<emailAccountId>` (`op` = create / update / delete / respond); the event and its fields
   are in `tool_args`.
@@ -55,6 +58,12 @@ must never reuse an old approval. Never use `Date.now()` in a `run_id`.
 - Rule actions: `rule_<action.id>_<email.id>`, and `tool_args` gets `actionHash` = sha256 (16 hex) of the canonical
   raw action fields (url, integration args, Home Assistant payload, task text, folder), so a changed action never
   reuses an old approval. The hash is not secret; the raw fields stay out of `tool_args`.
+- Every executed value must be in the key. Where `tool_args` does not list one, it gets `paramsHash` = sha256
+  (16 hex) of the canonical params (`utils/dharahil/params-hash.ts`): calendar create/update/delete/respond,
+  unsubscribe (full target URL), and sends (raw HTML, thread, threading headers, draft id, mailbox). `actionHash`
+  includes `haEntityId`. Not hashed: `executedRule` metadata in webhook and Home Assistant payloads (it changes on
+  each rerun, which must reuse its card). Cleanup, the admin deletes and delete_draft already list every executed
+  value.
 - Deliberate effect: after a reject, the same arguments under the same `run_id` answer `deny` again for the claim
   window (900 s) without a new card. The human said no to exactly that.
 
@@ -84,7 +93,7 @@ must never reuse an old approval. Never use `Date.now()` in a `run_id`.
 | pending | PENDING | keep waiting |
 `reason` from the answer goes to `decision.reason` unchanged; `decided_by` and `choice` map to today's fields.
 - `edited` = `canonicalJson(answer tool_args) !== canonicalJson(sent tool_args)`. Move `canonicalJson` and
-  `canonicalize` from `send-approval.ts` to `utils/dharahil/client.ts` (one copy). JSONB reorders keys and drops
+  `canonicalize` from `send-approval.ts` to `utils/dharahil/params-hash.ts` (one copy). JSONB reorders keys and drops
   `undefined`; a plain `JSON.stringify` compare would mark every approval as edited.
 - Execute the answer's `tool_args`, never our own copy. The send path applies edits through `editsFrom` (unchanged);
   the other callers refuse an edited approval (unchanged).
