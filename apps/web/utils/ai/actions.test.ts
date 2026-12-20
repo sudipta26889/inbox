@@ -1431,6 +1431,20 @@ describe("runActionFunction approval gate", () => {
 
   const gatedCases = [
     {
+      action: {
+        id: "action-1",
+        type: ActionType.MOVE_FOLDER,
+        folderId: "folder-1",
+      },
+      effect: (client: ReturnType<typeof createMockEmailProvider>) =>
+        client.moveThreadToFolder,
+    },
+    {
+      action: { id: "action-1", type: ActionType.MARK_SPAM },
+      effect: (client: ReturnType<typeof createMockEmailProvider>) =>
+        client.markSpam,
+    },
+    {
       action: { id: "action-1", type: ActionType.DELETE },
       effect: (client: ReturnType<typeof createMockEmailProvider>) =>
         client.trashThread,
@@ -1571,6 +1585,28 @@ describe("runActionFunction approval gate", () => {
     expect(callMcpTool).not.toHaveBeenCalled();
   });
 
+  it("shows the folder name on the card, never the folder id", async () => {
+    await run({
+      id: "action-1",
+      type: ActionType.MOVE_FOLDER,
+      folderName: "Receipts",
+      folderId: "folder-1",
+    });
+    await run({
+      id: "action-2",
+      type: ActionType.MOVE_FOLDER,
+      folderId: "folder-1",
+    });
+
+    const [named, idOnly] = vi
+      .mocked(dharahilClient.runApprovalLoop)
+      .mock.calls.map(([request]) => request);
+    expect(named.cardArgs?.folder).toBe("Receipts");
+    expect(named.toolArgs.folder).toBe("Receipts");
+    expect(idOnly.cardArgs).not.toHaveProperty("folder");
+    expect(JSON.stringify([named, idOnly])).not.toContain("folder-1");
+  });
+
   it("asks on the same card when the same action is rerun", async () => {
     const action = { id: "action-1", type: ActionType.CREATE_TASK };
 
@@ -1580,10 +1616,20 @@ describe("runActionFunction approval gate", () => {
     const keys = vi
       .mocked(dharahilClient.runApprovalLoop)
       .mock.calls.map(([request]) => request.context.idempotencyKey);
-    expect(keys).toEqual([
-      "rule_action-1_message-1",
-      "rule_action-1_message-1",
-    ]);
+    expect(keys[0]).toMatch(/^rule_action-1_message-1_[0-9a-f]{16}$/);
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  it("asks on a new card when the target host changes", async () => {
+    const action = { id: "action-1", type: ActionType.CALL_WEBHOOK };
+
+    await run({ ...action, url: "https://one.example.com/hook" });
+    await run({ ...action, url: "https://two.example.com/hook" });
+
+    const [first, second] = vi
+      .mocked(dharahilClient.runApprovalLoop)
+      .mock.calls.map(([request]) => request.context.idempotencyKey);
+    expect(second).not.toBe(first);
   });
 
   it("keeps secrets, paths, addresses and body text off the webhook card", async () => {

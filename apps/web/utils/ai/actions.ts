@@ -60,6 +60,8 @@ const MODULE = "ai-actions";
 // Sends are not listed: they are already gated at the send boundary.
 const APPROVAL_ACTION_TYPES = new Set<ActionType>([
   ActionType.DELETE,
+  ActionType.MARK_SPAM,
+  ActionType.MOVE_FOLDER,
   ActionType.CALL_WEBHOOK,
   ActionType.HOME_ASSISTANT,
   ActionType.INTEGRATION,

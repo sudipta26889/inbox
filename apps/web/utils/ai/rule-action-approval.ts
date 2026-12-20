@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { ActionType } from "@/generated/prisma/enums";
 import type {
   ActionExecutionEmailAccount,
@@ -36,22 +37,30 @@ export async function requireRuleActionApproval({
     const ruleName = rule?.name ?? "";
     const { from, subject } = email.headers;
     const type = action.type.toLowerCase();
+    // The name only: a folder id tells the reviewer nothing.
+    const folder =
+      action.type === ActionType.MOVE_FOLDER && action.folderName
+        ? cutCardText(action.folderName)
+        : undefined;
     const toolName = `rule_action_${type}`;
+    const toolArgs = {
+      rule: ruleName,
+      action: action.type,
+      sender: from,
+      subject,
+      ...(folder && { folder }),
+      ...(targetHost && { targetHost }),
+    };
 
     return {
       toolName,
-      toolArgs: {
-        rule: ruleName,
-        action: action.type,
-        sender: from,
-        subject,
-        ...(targetHost && { targetHost }),
-      },
+      toolArgs,
       cardArgs: {
         rule: cutCardText(ruleName),
         action: action.type,
         sender: maskAddress(from),
         subject: cutCardText(subject),
+        ...(folder && { folder }),
         ...(targetHost && { targetHost }),
       },
       context: {
@@ -64,7 +73,8 @@ export async function requireRuleActionApproval({
         riskLevel: "HIGH" as const,
         tags: ["rule-action"],
         // No timestamp: a rerun must ask on the same card, not a second one.
-        idempotencyKey: `rule_${action.id}_${email.id}`,
+        // The hash stops an old approval from covering changed content.
+        idempotencyKey: `rule_${action.id}_${email.id}_${shortHash(toolArgs)}`,
       },
     };
   });
@@ -86,6 +96,13 @@ async function getTargetUrl(action: ActionItem, userId: string) {
       return user?.homeAssistantUrl;
     }
   }
+}
+
+function shortHash(value: Record<string, string>) {
+  return createHash("sha256")
+    .update(JSON.stringify(value))
+    .digest("hex")
+    .slice(0, 16);
 }
 
 // Host only: paths, query strings and URL credentials can carry tokens.
