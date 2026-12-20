@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import prisma from "@/utils/__mocks__/prisma";
+import { isApprovalGateRequired } from "@/utils/dharahil/required";
 import {
   adminKnowledgeCreate,
   adminKnowledgeDelete,
@@ -10,6 +11,15 @@ import {
 import type { McpToolContext } from "./registry";
 
 vi.mock("@/utils/prisma");
+vi.mock("@/utils/dharahil/required", () => ({
+  isApprovalGateRequired: vi.fn(() => false),
+}));
+vi.mock("@/utils/dharahil/client", () => ({
+  dharahilClient: {
+    runApprovalLoop: vi.fn(async () => ({ action: "REJECTED" })),
+    wasDenied: vi.fn(() => true),
+  },
+}));
 vi.mock("@/utils/prisma-helpers", () => ({
   isDuplicateError: vi.fn(),
 }));
@@ -377,5 +387,24 @@ describe("admin_knowledge_* registry integration", () => {
     expect(real.ok).toBe(true);
     expect(real.dryRun).toBe(false);
     expect(real.data.id).toBe("k_e2e");
+  });
+});
+
+describe("adminKnowledgeDelete approval gate", () => {
+  it("keeps the item when the approval is denied", async () => {
+    vi.mocked(isApprovalGateRequired).mockReturnValueOnce(true);
+    prisma.knowledge.findFirst.mockResolvedValue({
+      id: "k_1",
+      title: "N",
+      updatedAt: new Date(),
+    } as never);
+
+    const result = await adminKnowledgeDelete(ctx, {
+      id: "k_1",
+      confirm: true,
+    });
+
+    expect(result).toMatchObject({ ok: false, error: { code: "CONFLICT" } });
+    expect(prisma.knowledge.delete).not.toHaveBeenCalled();
   });
 });

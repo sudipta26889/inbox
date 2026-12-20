@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import prisma from "@/utils/__mocks__/prisma";
+import { isApprovalGateRequired } from "@/utils/dharahil/required";
 import {
   adminCategoriesList,
   adminCategoriesCreate,
@@ -11,6 +12,15 @@ import {
 import type { McpToolContext } from "./registry";
 
 vi.mock("@/utils/prisma");
+vi.mock("@/utils/dharahil/required", () => ({
+  isApprovalGateRequired: vi.fn(() => false),
+}));
+vi.mock("@/utils/dharahil/client", () => ({
+  dharahilClient: {
+    runApprovalLoop: vi.fn(async () => ({ action: "REJECTED" })),
+    wasDenied: vi.fn(() => true),
+  },
+}));
 vi.mock("@/utils/prisma-helpers", () => ({
   isDuplicateError: vi.fn(),
 }));
@@ -426,5 +436,25 @@ describe("admin categories — end-to-end flow", () => {
     expect(prisma.category.delete).toHaveBeenCalledWith({
       where: { id: categoryId },
     });
+  });
+});
+
+describe("adminCategoriesDelete approval gate", () => {
+  it("keeps the item when the approval is denied", async () => {
+    vi.mocked(isApprovalGateRequired).mockReturnValueOnce(true);
+    prisma.category.findUnique.mockResolvedValue({
+      id: "cat_1",
+      name: "N",
+      emailAccountId: ctx.emailAccountId,
+    } as never);
+    prisma.newsletter.count.mockResolvedValue(2);
+
+    const result = await adminCategoriesDelete(ctx, {
+      categoryId: "cat_1",
+      confirm: true,
+    });
+
+    expect(result).toMatchObject({ ok: false, error: { code: "CONFLICT" } });
+    expect(prisma.category.delete).not.toHaveBeenCalled();
   });
 });

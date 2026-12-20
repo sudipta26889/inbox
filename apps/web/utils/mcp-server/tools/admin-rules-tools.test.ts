@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { expectMcpData, partialRow } from "@/__tests__/helpers";
 import type { Prisma, Rule } from "@/generated/prisma/client";
 import prisma from "@/utils/__mocks__/prisma";
+import { isApprovalGateRequired } from "@/utils/dharahil/required";
 
 // The tools read rules back with their relations, which the bare row type the
 // prisma mock is typed against does not carry.
@@ -13,6 +14,15 @@ type EmailAccountWithAccount = Prisma.EmailAccountGetPayload<{
 }>;
 
 vi.mock("@/utils/prisma");
+vi.mock("@/utils/dharahil/required", () => ({
+  isApprovalGateRequired: vi.fn(() => false),
+}));
+vi.mock("@/utils/dharahil/client", () => ({
+  dharahilClient: {
+    runApprovalLoop: vi.fn(async () => ({ action: "REJECTED" })),
+    wasDenied: vi.fn(() => true),
+  },
+}));
 vi.mock("@/utils/rule/rule-history", () => ({
   createRuleHistory: vi.fn(),
 }));
@@ -509,5 +519,19 @@ describe("adminRulesReorder", () => {
     if (!out.ok) {
       expect(out.error.code).toBe("VALIDATION_ERROR");
     }
+  });
+});
+
+describe("adminRulesDelete approval gate", () => {
+  it("keeps the item when the approval is denied", async () => {
+    vi.mocked(isApprovalGateRequired).mockReturnValueOnce(true);
+    prisma.rule.findFirst.mockResolvedValue(
+      partialRow<RuleWithRelations>({ id: "r_1", name: "N", actions: [] }),
+    );
+
+    const result = await adminRulesDelete(ctx, { id: "r_1", confirm: true });
+
+    expect(result).toMatchObject({ ok: false, error: { code: "CONFLICT" } });
+    expect(prisma.rule.delete).not.toHaveBeenCalled();
   });
 });

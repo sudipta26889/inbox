@@ -19,7 +19,11 @@ import {
   updateGroup,
 } from "@/utils/group/group-domain";
 import { mapDomainError } from "@/utils/mcp-server/error-mapper";
-import { withDryRunGate } from "@/utils/mcp-server/dry-run";
+import {
+  deleteApprovalRequest,
+  withDryRunGate,
+} from "@/utils/mcp-server/dry-run";
+import { cutCardText } from "@/utils/dharahil/mask";
 import type { McpResult } from "@/utils/mcp-server/envelope";
 import { ValidationError } from "@/utils/mcp-server/errors";
 import type { McpToolContext } from "./registry";
@@ -130,6 +134,17 @@ export async function adminGroupsDelete(
       confirm: input.confirm,
       preview: () =>
         previewGroupDeletion(domainCtx, { groupId: input.groupId }),
+      approval: (preview) =>
+        deleteApprovalRequest({
+          ctx,
+          toolName: "admin_groups_delete",
+          what: "a group deletion",
+          toolArgs: preview,
+          cardArgs: {
+            group: cutCardText(preview.group.name),
+            ...preview.willCascade,
+          },
+        }),
       commit: () => deleteGroup(domainCtx, { groupId: input.groupId }),
     });
   } catch (e) {

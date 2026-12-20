@@ -1,4 +1,10 @@
 import { env } from "@/env";
+import { approvalSummary } from "@/utils/dharahil/card-summary";
+import {
+  cutCardText,
+  maskAddress,
+  maskRecipients,
+} from "@/utils/dharahil/mask";
 import prisma from "@/utils/prisma";
 import { sanitizeAgentHtml } from "@/utils/mail/sanitize-agent-html";
 import { accessibleEmailAccountWhere } from "@/utils/email-account-access";
@@ -30,6 +36,7 @@ import {
   parseMessage,
 } from "@/utils/gmail/message";
 import { getMessage as getOutlookMessage } from "@/utils/outlook/message";
+import { requireApprovalIfGated } from "./require-approval";
 import { extractEmailId } from "./url-parser";
 import { getThread } from "@/utils/gmail/thread";
 import {
@@ -951,7 +958,10 @@ export async function deleteDraft(
 
   assertDraftId(params.draftId);
 
-  const { provider } = await getDraftProvider(context, params.from);
+  const { provider, emailAccount } = await getDraftProvider(
+    context,
+    params.from,
+  );
 
   const existing = await provider.getDraft(params.draftId);
   if (!existing) {
@@ -962,9 +972,58 @@ export async function deleteDraft(
     };
   }
 
+  await requireApprovalIfGated(async () =>
+    buildDeleteDraftApproval(
+      context,
+      params.draftId,
+      existing,
+      emailAccount.email,
+    ),
+  );
+
   await provider.deleteDraft(params.draftId);
 
   return { success: true, draftId: params.draftId };
+}
+
+function buildDeleteDraftApproval(
+  context: McpToolContext,
+  draftId: string,
+  draft: ParsedMessage,
+  mailbox: string,
+) {
+  const { to, cc, bcc } = draft.headers ?? {};
+  const body = draft.textPlain ?? draft.textHtml ?? "";
+
+  return {
+    toolName: "delete_draft",
+    toolArgs: {
+      draftId,
+      mailbox,
+      to,
+      cc,
+      bcc,
+      subject: draft.subject,
+      body,
+    },
+    cardArgs: {
+      mailbox: maskAddress(mailbox),
+      to: maskRecipients(to),
+      cc: maskRecipients(cc),
+      bcc: maskRecipients(bcc),
+      subject: cutCardText(draft.subject ?? ""),
+      body: `${Array.from(body).length} characters`,
+    },
+    context: {
+      agentId: "inbox-draft-provider",
+      runId: context.userId,
+      stepId: "delete_draft",
+      contextSummary: approvalSummary({ what: "a draft deletion" }),
+      riskLevel: "HIGH" as const,
+      tags: ["delete"],
+      idempotencyKey: `delete_draft_${draftId}_${Date.now()}`,
+    },
+  };
 }
 
 /**

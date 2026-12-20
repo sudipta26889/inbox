@@ -19,7 +19,8 @@ import {
 } from "@/utils/rule/action-resolution";
 import { mapDomainError } from "../error-mapper";
 import { NotFoundError, StaleStateError, ValidationError } from "../errors";
-import { withDryRunGate } from "../dry-run";
+import { deleteApprovalRequest, withDryRunGate } from "../dry-run";
+import { cutCardText } from "@/utils/dharahil/mask";
 import type { McpToolContext } from "./registry";
 import type { McpResult } from "../envelope";
 
@@ -271,6 +272,17 @@ export async function adminRulesDelete(
           irreversible: true,
         };
       },
+      approval: (preview) =>
+        deleteApprovalRequest({
+          ctx: context,
+          toolName: "admin_rules_delete",
+          what: "a rule deletion",
+          toolArgs: preview,
+          cardArgs: {
+            rule: cutCardText(preview.rule.name),
+            actionCount: preview.rule.actionCount,
+          },
+        }),
       commit: async () => {
         const rule = await prisma.rule.findFirst({
           where: {

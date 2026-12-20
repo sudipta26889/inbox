@@ -5,7 +5,7 @@ import { splitRecipientList } from "@/utils/email";
  * show. The full values stay on the dashboard.
  */
 
-const SUBJECT_MAX_CHARS = 60;
+const CARD_TEXT_MAX_CHARS = 60;
 
 /** "Name <adam@example.com>" -> "ad***@example.com"; "***" when unreadable. */
 export function maskAddress(value: string) {
@@ -58,7 +58,7 @@ function cardValue(key: string, value: unknown) {
     case "replyTo":
       return maskRecipients(text);
     case "subject":
-      return cutSubject(text);
+      return cutCardText(text);
     case "body":
     case "signature":
     case "quoted_history":
@@ -78,10 +78,11 @@ function cardValue(key: string, value: unknown) {
   }
 }
 
-function cutSubject(subject: string) {
-  const characters = Array.from(subject);
-  if (characters.length <= SUBJECT_MAX_CHARS) return subject;
-  return `${characters.slice(0, SUBJECT_MAX_CHARS).join("")}…`;
+/** A name or subject, short enough for a card. */
+export function cutCardText(text: string) {
+  const characters = Array.from(text);
+  if (characters.length <= CARD_TEXT_MAX_CHARS) return text;
+  return `${characters.slice(0, CARD_TEXT_MAX_CHARS).join("")}…`;
 }
 
 function maskAttachments(files: { filename: string }[]) {

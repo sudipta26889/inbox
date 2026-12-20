@@ -4,6 +4,7 @@ import {
   ThreadTrackerType,
 } from "@/generated/prisma/enums";
 import prisma from "@/utils/__mocks__/prisma";
+import { isApprovalGateRequired } from "@/utils/dharahil/required";
 import {
   adminFollowUpsList,
   adminFollowUpsUpdate,
@@ -15,6 +16,15 @@ import { expectMcpData } from "@/__tests__/helpers";
 import type { McpToolContext } from "./registry";
 
 vi.mock("@/utils/prisma");
+vi.mock("@/utils/dharahil/required", () => ({
+  isApprovalGateRequired: vi.fn(() => false),
+}));
+vi.mock("@/utils/dharahil/client", () => ({
+  dharahilClient: {
+    runApprovalLoop: vi.fn(async () => ({ action: "REJECTED" })),
+    wasDenied: vi.fn(() => true),
+  },
+}));
 
 const mcpCtx: McpToolContext = {
   clientId: "c1",
@@ -388,5 +398,27 @@ describe("registry wiring", () => {
     const tool = MCP_TOOLS.admin_reply_tracker_get_settings!;
     const result = (await tool.handler(mcpCtx, {})) as { ok: boolean };
     expect(result.ok).toBe(true);
+  });
+});
+
+describe("adminFollowUpsDelete approval gate", () => {
+  it("keeps the item when the approval is denied", async () => {
+    vi.mocked(isApprovalGateRequired).mockReturnValueOnce(true);
+    prisma.emailAccount.findFirst.mockResolvedValue(ownedAccount as never);
+    prisma.threadTracker.findFirst.mockResolvedValue({
+      id: "tt_1",
+      updatedAt: new Date(),
+    } as never);
+    const { adminFollowUpsDelete } = await import(
+      "@/utils/mcp-server/tools/admin-reply-tracker-tools"
+    );
+
+    const result = await adminFollowUpsDelete(mcpCtx, {
+      id: "tt_1",
+      confirm: true,
+    });
+
+    expect(result).toMatchObject({ ok: false, error: { code: "CONFLICT" } });
+    expect(prisma.threadTracker.delete).not.toHaveBeenCalled();
   });
 });
