@@ -49,7 +49,8 @@ vi.mock("@/utils/redis", () => ({
     },
   },
 }));
-vi.mock("@/utils/dharahil/client", () => ({
+vi.mock("@/utils/dharahil/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/utils/dharahil/client")>()),
   dharahilClient: {
     runApprovalLoop: mockRunApprovalLoop,
     wasDenied: (decision: { action: string }) =>

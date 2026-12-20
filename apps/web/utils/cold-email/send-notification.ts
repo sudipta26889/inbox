@@ -48,6 +48,7 @@ export async function sendColdEmailNotification({
         baseUrl: env.NEXT_PUBLIC_BASE_URL,
       }),
       isReply: true,
+      sourceRef: { originalMessageId },
     });
     if (
       edits.bodyText !== undefined ||

@@ -96,6 +96,7 @@ export async function sendDraft({
   // The gate reads the rest, so the reviewer sees what the draft sends.
   const approved = await approveDraftSend({
     provider: "outlook",
+    draftId,
     gate,
     update: updateDraft,
     read: async () => {

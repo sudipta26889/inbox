@@ -150,6 +150,7 @@ export async function sendEmailWithHtml(
     forwardedAttachments: mailerAttachmentInfo(forwardedAttachments),
     threadId: proposed.replyToEmail?.threadId,
     isReply: !!proposed.replyToEmail?.messageId,
+    sourceRef: proposed.replyToEmail,
   });
   // The reviewer may have corrected recipients, subject or body on the card.
   const body = applySendEdits(proposed, edits);
@@ -291,6 +292,10 @@ export async function replyToEmail(
     attachments: mailerAttachmentInfo(options?.attachments),
     threadId: message.threadId,
     isReply: true,
+    sourceRef: {
+      headerMessageId: message.headers["message-id"],
+      references: message.headers.references,
+    },
   });
   // An edited body keeps the quote; its text part follows the edited HTML.
   const html = edits.bodyHtml ?? proposedHtml;
@@ -371,6 +376,7 @@ export async function forwardEmail(
     bodyHtml: forwardHtml,
     forwardedAttachments: mailerAttachmentInfo(attachments),
     threadId: message.threadId,
+    sourceRef: { messageId: message.id },
   });
 
   const raw = await createRawMailMessage({

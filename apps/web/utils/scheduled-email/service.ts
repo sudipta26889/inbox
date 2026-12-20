@@ -591,6 +591,7 @@ async function approveScheduledSend(
       loadAttachments: () => attachmentsForCard(email, getProvider),
       threadId: input.threadId ?? undefined,
       isReply: !!email.replyToEmail,
+      sourceRef: email.replyToEmail,
       sendAt: input.sendAt ?? undefined,
     });
   if (!hasSendEdits(edits)) return input;

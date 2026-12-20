@@ -19,7 +19,8 @@ const { mockEnv, mockRunApprovalLoop, mockWasDenied, mockShouldRevise } =
   }));
 
 vi.mock("@/env", () => ({ env: mockEnv }));
-vi.mock("@/utils/dharahil/client", () => ({
+vi.mock("@/utils/dharahil/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/utils/dharahil/client")>()),
   dharahilClient: {
     runApprovalLoop: mockRunApprovalLoop,
     wasDenied: mockWasDenied,
@@ -210,6 +211,7 @@ describe("requireSendApproval sender", () => {
       "attachments",
       "attachments_link",
       "isReply",
+      "paramsHash",
     ]);
   });
 
@@ -806,6 +808,7 @@ describe("the masked cloud card", () => {
   it("marks a draft reply as a reply", async () => {
     await approveDraftSend({
       provider: "gmail",
+      draftId: "draft-1",
       gate: { emailAccountId: "acct-1" },
       read: async () => ({
         to: "Jane Doe <janedoe@acme.com>",
@@ -836,6 +839,7 @@ describe("the masked cloud card", () => {
     await expect(
       approveDraftSend({
         provider: "gmail",
+        draftId: "draft-1",
         gate: { emailAccountId: "acct-1" },
         read,
       }),
@@ -862,6 +866,7 @@ describe("the masked cloud card", () => {
 
       await approveDraftSend({
         provider: "gmail",
+        draftId: "draft-1",
         gate: { emailAccountId: "acct-1" },
         read: async () => snapshot("message-1"),
         update,
@@ -884,6 +889,7 @@ describe("the masked cloud card", () => {
       await expect(
         approveDraftSend({
           provider: "outlook",
+          draftId: "draft-1",
           gate: { emailAccountId: "acct-1" },
           read,
           update: vi.fn().mockResolvedValue(undefined),
@@ -895,6 +901,7 @@ describe("the masked cloud card", () => {
   it("keeps the draft version off the card", async () => {
     await approveDraftSend({
       provider: "gmail",
+      draftId: "draft-1",
       gate: { emailAccountId: "acct-1" },
       read: async () => ({
         to: "jane@example.com",
@@ -922,5 +929,32 @@ describe("the masked cloud card", () => {
     await expect(
       requireSendApproval({ ...request, subject: "s".repeat(70) }),
     ).rejects.toThrow("not the masked card");
+  });
+});
+
+describe("approveDraftSend gate key", () => {
+  it("separates two drafts with the same content", async () => {
+    vi.clearAllMocks();
+    mockEnv.DHARAHIL_BASE_URL = "https://gateway.test";
+    mockEnv.DHARAHIL_API_KEY = "key";
+    mockRunApprovalLoop.mockResolvedValue({ action: "APPROVED" });
+
+    for (const draftId of ["draft-1", "draft-2"])
+      await approveDraftSend({
+        provider: "gmail",
+        draftId,
+        gate: { emailAccountId: "acct-1" },
+        read: async () => ({
+          to: "jane@example.com",
+          bodyText: "Yes",
+          attachments: [],
+          threadId: "thread-1",
+        }),
+      });
+
+    const [first, second] = mockRunApprovalLoop.mock.calls.map(
+      ([call]) => call.toolArgs.paramsHash,
+    );
+    expect(second).not.toBe(first);
   });
 });

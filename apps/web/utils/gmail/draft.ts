@@ -149,6 +149,7 @@ export async function sendDraft(
   // reviewer sees who it goes to rather than an opaque draft id.
   await approveDraftSend({
     provider: "gmail",
+    draftId,
     gate,
     update: updateDraft,
     read: async () => {

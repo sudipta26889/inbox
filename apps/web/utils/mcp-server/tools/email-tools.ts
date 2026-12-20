@@ -1017,6 +1017,7 @@ function buildDeleteDraftApproval(
     context: {
       agentId: "inbox-draft-provider",
       runId: context.userId,
+      gateRunId: `delete_draft_${context.emailAccountId}`,
       stepId: "delete_draft",
       contextSummary: approvalSummary({ what: "a draft deletion" }),
       riskLevel: "HIGH" as const,
