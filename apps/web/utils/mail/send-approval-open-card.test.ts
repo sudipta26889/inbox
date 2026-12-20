@@ -1,9 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import prisma from "@/utils/__mocks__/prisma";
+import { holdApprovalFiles } from "./approval-attachments";
 import { requireSendApproval, SendNotApprovedError } from "./send-approval";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/utils/prisma");
+vi.mock("./approval-attachments", async (importOriginal) => {
+  const original =
+    await importOriginal<typeof import("./approval-attachments")>();
+  return {
+    ...original,
+    holdApprovalFiles: vi.fn(original.holdApprovalFiles),
+  };
+});
 
 const { mockEnv, mockRunApprovalLoop, store, mockRedis } = vi.hoisted(() => {
   const store = new Map<string, string>();
@@ -93,6 +102,45 @@ describe("one open approval card for each send operation", () => {
     mockRunApprovalLoop.mockResolvedValueOnce({ action: "REJECTED" });
 
     await expect(requireSendApproval(request)).rejects.toThrow("denied");
+
+    expect(store.has(key)).toBe(false);
+    await expect(
+      requireSendApproval({ ...request, bodyText: "other" }),
+    ).resolves.toEqual({});
+  });
+
+  it("frees the operation when the approval wait fails to start", async () => {
+    mockRunApprovalLoop.mockImplementationOnce(() => {
+      throw new Error("card builder failed");
+    });
+
+    await expect(requireSendApproval(request)).rejects.toThrow(
+      "card builder failed",
+    );
+
+    expect(store.has(key)).toBe(false);
+    await expect(
+      requireSendApproval({ ...request, bodyText: "other" }),
+    ).resolves.toEqual({});
+  });
+
+  it("frees the operation when holding the files fails", async () => {
+    vi.mocked(holdApprovalFiles).mockImplementationOnce(() => {
+      throw new Error("hold failed");
+    });
+    const withFile = {
+      ...request,
+      attachments: [
+        {
+          filename: "a.txt",
+          contentType: "text/plain",
+          size: 1,
+          load: async () => Buffer.from("a"),
+        },
+      ],
+    };
+
+    await expect(requireSendApproval(withFile)).rejects.toThrow("hold failed");
 
     expect(store.has(key)).toBe(false);
     await expect(

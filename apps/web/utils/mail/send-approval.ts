@@ -734,56 +734,66 @@ async function askReviewer(request: SendApprovalRequest): Promise<Approved> {
   const cardArgs = emailCardArgs(toolArgs);
 
   const openCard = await holdOpenCard(request, contentHash);
-  const release =
-    viewId && emailAccountId
-      ? holdApprovalFiles(viewId, {
-          emailAccountId,
+  let release: ReturnType<typeof holdApprovalFiles> | undefined;
+  let decision: DharaHILDecision;
+  try {
+    release =
+      viewId && emailAccountId
+        ? holdApprovalFiles(viewId, {
+            emailAccountId,
+            to,
+            cc: request.cc,
+            bcc: request.bcc,
+            subject,
+            files,
+          })
+        : undefined;
+    decision = await dharahilClient.runApprovalLoop({
+      toolName: operation,
+      toolArgs,
+      cardArgs,
+      ...(viewId && { displayHints: cardHints(toolArgs) }),
+      ...(openCard && { onDeadline: openCard.expireAt }),
+      context: {
+        agentId: `inbox-${provider}-provider`,
+        runId:
+          request.operationId ||
+          request.threadId ||
+          `${operation}_${Date.now()}`,
+        // Never a timestamp: a retry must reuse its card.
+        gateRunId:
+          request.operationId ||
+          request.threadId ||
+          `send_${createHash("sha256").update(canonicalJson(toolArgs)).digest("hex").slice(0, 16)}`,
+        stepId: operation,
+        contextSummary: actionSummary({
+          action: sendAction(operation, !!request.isReply),
+          name: displayNameOf(splitRecipientList(to)[0] ?? ""),
+        }),
+        riskLevel: external ? "HIGH" : "MEDIUM",
+        tags: [
+          "email",
+          provider,
+          operation,
+          external ? "external" : "internal",
+        ],
+        idempotencyKey: request.operationId
+          ? `inbox_${request.emailAccountId}_${request.operationId}_${contentHash}`
+          : `${provider}_${operation}_${contentHash}_${Date.now()}`,
+        metadata: boundedMetadata({
+          provider,
+          operation,
+          from,
           to,
-          cc: request.cc,
-          bcc: request.bcc,
-          subject,
-          files,
-        })
-      : undefined;
-  const loop = dharahilClient.runApprovalLoop({
-    toolName: operation,
-    toolArgs,
-    cardArgs,
-    ...(viewId && { displayHints: cardHints(toolArgs) }),
-    ...(openCard && { onDeadline: openCard.expireAt }),
-    context: {
-      agentId: `inbox-${provider}-provider`,
-      runId:
-        request.operationId || request.threadId || `${operation}_${Date.now()}`,
-      // Never a timestamp: a retry must reuse its card.
-      gateRunId:
-        request.operationId ||
-        request.threadId ||
-        `send_${createHash("sha256").update(canonicalJson(toolArgs)).digest("hex").slice(0, 16)}`,
-      stepId: operation,
-      contextSummary: actionSummary({
-        action: sendAction(operation, !!request.isReply),
-        name: displayNameOf(splitRecipientList(to)[0] ?? ""),
-      }),
-      riskLevel: external ? "HIGH" : "MEDIUM",
-      tags: ["email", provider, operation, external ? "external" : "internal"],
-      idempotencyKey: request.operationId
-        ? `inbox_${request.emailAccountId}_${request.operationId}_${contentHash}`
-        : `${provider}_${operation}_${contentHash}_${Date.now()}`,
-      metadata: boundedMetadata({
-        provider,
-        operation,
-        from,
-        to,
-        subject: subject ?? "",
-        is_reply: request.isReply ? "true" : "false",
-      }),
-    },
-  });
-  const decision = await loop.finally(async () => {
+          subject: subject ?? "",
+          is_reply: request.isReply ? "true" : "false",
+        }),
+      },
+    });
+  } finally {
     release?.();
     await openCard?.release();
-  });
+  }
 
   if (!dharahilClient.shouldProceed(decision)) {
     throw new SendNotApprovedError(
